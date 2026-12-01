@@ -19,4 +19,7 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/', include(router.urls)),
     path('api/user-info/', views.user_info),
+    path('api/user-info/', UserInfoView.as_view()),
+    path('api/login/', LoginView.as_view()),
+    path('api/logout/', LogoutView.as_view()),
 ] + static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

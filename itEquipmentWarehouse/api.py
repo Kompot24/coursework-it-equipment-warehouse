@@ -3,6 +3,13 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from django.db.models import Avg, Count, Max, Min, Q
+from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth.models import User
+from django.views.decorators.csrf import ensure_csrf_cookie
+from django.utils.decorators import method_decorator
+from rest_framework.views import APIView
+from rest_framework.response import Response
+from rest_framework import status, permissions
 
 from itEquipmentWarehouse.models import Component, Category, BuildRequest, AssemblyItem, HandoverAct
 from itEquipmentWarehouse.serializers import (
@@ -12,6 +19,55 @@ from itEquipmentWarehouse.serializers import (
     AssemblyItemSerializer,
     HandoverActSerializer,
 )
+
+
+@method_decorator(ensure_csrf_cookie, name='dispatch')
+class UserInfoView(APIView):
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request):
+        if not request.user.is_authenticated:
+            return Response({
+                'is_authenticated': False,
+                'is_superuser': False,
+                'username': '',
+                'users': []
+            })
+
+        users_list = []
+        if request.user.is_superuser:
+            users_list = list(User.objects.values('id', 'username'))
+
+        return Response({
+            'is_authenticated': True,
+            'is_superuser': request.user.is_superuser,
+            'id': request.user.id,
+            'username': request.user.username,
+            'users': users_list
+        })
+
+
+class LoginView(APIView):
+    permission_classes = [permissions.AllowAny]
+
+    def post(self, request):
+        username = request.data.get('username')
+        password = request.data.get('password')
+        user = authenticate(request, username=username, password=password)
+
+        if user is not None:
+            login(request, user)
+            return Response({'detail': 'Успешный вход'})
+        return Response(
+            {'detail': 'Неверный логин или пароль'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+
+class LogoutView(APIView):
+    def post(self, request):
+        logout(request)
+        return Response({'detail': 'Выход выполнен'})
 
 
 class CategoryViewSet(viewsets.ModelViewSet):
