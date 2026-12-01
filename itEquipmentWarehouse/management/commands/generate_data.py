@@ -37,7 +37,6 @@ class Command(BaseCommand):
             ]:
                 categories.append(Category.objects.create(name=name))
 
-        # 1. Генерация 1000 компонентов
         components = []
         for _ in range(1000):
             comp = Component.objects.create(
@@ -51,7 +50,6 @@ class Command(BaseCommand):
             )
             components.append(comp)
 
-        # 2. Генерация 1000 заявок на сборку
         build_requests = []
         for _ in range(1000):
             req = BuildRequest.objects.create(
@@ -70,7 +68,6 @@ class Command(BaseCommand):
             )
             build_requests.append(req)
 
-        # 3. Генерация 1000 деталей сборок
         for _ in range(1000):
             AssemblyItem.objects.create(
                 request=random.choice(build_requests),
@@ -79,7 +76,6 @@ class Command(BaseCommand):
                 user=random.choice(users),
             )
 
-        # 4. Генерация 1000 актов выдачи (строго 1 акт на 1 уникальную заявку)
         for req in build_requests:
             HandoverAct.objects.create(
                 request=req,
@@ -90,4 +86,4 @@ class Command(BaseCommand):
                 user=random.choice(users),
             )
 
-        self.stdout.write(self.style.SUCCESS('Генерация по 1000 записей в основных таблицах завершена!'))
+        self.stdout.write(self.style.SUCCESS('Генерация 1000 записей завершена!'))

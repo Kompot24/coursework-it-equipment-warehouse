@@ -13,16 +13,28 @@ const categoryToAdd = ref({
 const categoryToEdit = ref({});
 const loading = ref(false);
 
-const categoryPictureRef = ref();
-const categoryAddPictureUrl = ref();
-const categoryEditPictureRef = ref();
+const categoryPictureRef = ref(null);
+const categoryAddPictureUrl = ref('');
+const categoryEditPictureRef = ref(null);
 const previewPictureUrl = ref('');
+
+const stats = ref({
+  count: 0,
+  avg: 0,
+  max: 0,
+  min: 0
+});
+
+async function fetchStats() {
+  const r = await axios.get('/api/categories/stats/');
+  stats.value = r.data;
+}
 
 async function fetchCategories() {
   loading.value = true;
   const r = await axios.get('/api/categories/');
-  console.log(r.data);
   categories.value = r.data;
+  await fetchStats();
   loading.value = false;
 }
 
@@ -54,21 +66,26 @@ async function onUpdateCategory() {
 
   formData.append('name', categoryToEdit.value.name);
   formData.append('is_standalone', categoryToEdit.value.is_standalone);
-  formData.append('picture', categoryEditPictureRef.value.files[0]);
+  if (categoryEditPictureRef.value?.files?.[0]) {
+    formData.append('picture', categoryEditPictureRef.value.files[0]);
+  }
 
-  await axios.put(`/api/categories/${categoryToEdit.value.id}/`, formData, {
+  await axios.patch(`/api/categories/${categoryToEdit.value.id}/`, formData, {
     headers: {
       'Content-Type': 'multipart/form-data'
     }
   });
 
-  categoryEditPictureRef.value.value = '';
+  if (categoryEditPictureRef.value) {
+    categoryEditPictureRef.value.value = '';
+  }
 
-  await fetchComponents();
+  await fetchCategories();
 }
 
-async function categoryAddPictureChange() {
-  componentAddPictureUrl.value = URL.createObjectURL(componentPictureRef.value.files[0])
+function categoryAddPictureChange() {
+  const file = categoryPictureRef.value?.files?.[0];
+  categoryAddPictureUrl.value = file ? URL.createObjectURL(file) : '';
 }
 
 function onPictureClick(url) {
@@ -124,6 +141,34 @@ function onPictureClick(url) {
     </form>
 
     <h4 class="my-4">Категории на складе</h4>
+
+    <div class="row g-2 mb-3">
+      <div class="col-md-3">
+        <div class="border rounded p-2 bg-light text-center">
+          <div class="text-muted small">Всего записей</div>
+          <div class="fw-bold fs-5">{{ stats.count ?? 0 }}</div>
+        </div>
+      </div>
+      <div class="col-md-3">
+        <div class="border rounded p-2 bg-light text-center">
+          <div class="text-muted small">Среднее значение</div>
+          <div class="fw-bold fs-5">{{ stats.avg ? stats.avg.toFixed(2) : 0 }}</div>
+        </div>
+      </div>
+      <div class="col-md-3">
+        <div class="border rounded p-2 bg-light text-center">
+          <div class="text-muted small">Максимум</div>
+          <div class="fw-bold fs-5">{{ stats.max ?? 0 }}</div>
+        </div>
+      </div>
+      <div class="col-md-3">
+        <div class="border rounded p-2 bg-light text-center">
+          <div class="text-muted small">Минимум</div>
+          <div class="fw-bold fs-5">{{ stats.min ?? 0 }}</div>
+        </div>
+      </div>
+    </div>
+
     <div v-if="loading" class="text-muted">Загрузка данных...</div>
 
     <table v-else class="table table-hover table-bordered">
@@ -141,7 +186,7 @@ function onPictureClick(url) {
           <td><strong>{{ item.name }}</strong></td>
           <td>{{ item.is_standalone ? 'Самостоятельное устройство' : 'Комплектующее' }}</td>
           <td v-if="item.picture">
-            <img :src="item.picture" style="max-height: 60px; cursor: pointer;" class="rounded border shadow-sm"@click="onPictureClick(item.picture)"/>
+            <img :src="item.picture" style="max-height: 60px; cursor: pointer;" class="rounded border shadow-sm" @click="onPictureClick(item.picture)"/>
           </td>
           <td v-else class="text-muted">Нет фото</td>
         </tr>
@@ -169,7 +214,7 @@ function onPictureClick(url) {
           <i class="bi bi-pen-fill"></i>
         </button>
 
-        <button class="btn btn-danger"@click="onRemoveClick(item)">
+        <button class="btn btn-danger" @click="onRemoveClick(item)">
           <i class="bi bi-x"></i>
         </button>
       </div>
@@ -242,17 +287,17 @@ function onPictureClick(url) {
     </div>
   </div>
   <div class="modal fade" id="picturePreviewModal" tabindex="-1" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered modal-lg">
-    <div class="modal-content">
-      <div class="modal-header border-0 pb-0">
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-      </div>
-      <div class="modal-body text-center pt-0">
-        <img :src="previewPictureUrl" class="img-fluid rounded shadow"/>
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+      <div class="modal-content">
+        <div class="modal-header border-0 pb-0">
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body text-center pt-0">
+          <img :src="previewPictureUrl" class="img-fluid rounded shadow"/>
+        </div>
       </div>
     </div>
   </div>
-</div>
 </template>
 
 <style scoped>

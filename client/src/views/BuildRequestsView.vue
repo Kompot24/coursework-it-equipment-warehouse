@@ -21,9 +21,26 @@ const userInfo = ref({
   is_superuser: false,
   users: []
 });
+
 const usersById = computed(() =>
   Object.fromEntries((userInfo.value.users || []).map(u => [u.id, u.username]))
 );
+
+const stats = ref({
+  count: 0,
+  avg: 0,
+  max: 0,
+  min: 0
+});
+
+async function fetchStats() {
+  const params = {};
+  if (selectedUserId.value) {
+    params.user = selectedUserId.value;
+  }
+  const r = await axios.get('/api/build-requests/stats/', { params });
+  stats.value = r.data;
+}
 
 async function fetchBuildRequests() {
   loading.value = true;
@@ -33,6 +50,7 @@ async function fetchBuildRequests() {
   }
   const r = await axios.get('/api/build-requests/', { params });
   buildRequests.value = r.data;
+  await fetchStats();
   loading.value = false;
 }
 
@@ -72,13 +90,10 @@ async function onUpdateBuildRequest() {
   await fetchBuildRequests();
 }
 
-
 async function fetchUserInfo() {
   const r = await axios.get('/api/user-info/');
   userInfo.value = r.data;
 }
-
-
 </script>
 
 <template>
@@ -155,26 +170,54 @@ async function fetchUserInfo() {
       </div>
     </form>
 
-
     <h4 class="my-4">Заявки на сборку</h4>
-    <div v-if="userInfo.is_superuser" class="row mb-3">
-        <div class="col-md-4">
-          <div class="form-floating">
-            <select
-              class="form-select"
-              id="userFilterSelect"
-              v-model="selectedUserId"
-              @change="fetchBuildRequests"
-            >
-              <option value="">Все пользователи</option>
-              <option v-for="u in userInfo.users" :key="u.id" :value="u.id">
-                {{ u.username }} (ID: {{ u.id }})
-              </option>
-            </select>
-            <label for="userFilterSelect">Фильтр по пользователю</label>
-          </div>
+
+    <div class="row g-2 mb-3">
+      <div class="col-md-3">
+        <div class="border rounded p-2 bg-light text-center">
+          <div class="text-muted small">Всего записей</div>
+          <div class="fw-bold fs-5">{{ stats.count ?? 0 }}</div>
         </div>
+      </div>
+      <div class="col-md-3">
+        <div class="border rounded p-2 bg-light text-center">
+          <div class="text-muted small">Среднее значение</div>
+          <div class="fw-bold fs-5">{{ stats.avg ? stats.avg.toFixed(2) : 0 }}</div>
+        </div>
+      </div>
+      <div class="col-md-3">
+        <div class="border rounded p-2 bg-light text-center">
+          <div class="text-muted small">Максимум</div>
+          <div class="fw-bold fs-5">{{ stats.max ?? 0 }}</div>
+        </div>
+      </div>
+      <div class="col-md-3">
+        <div class="border rounded p-2 bg-light text-center">
+          <div class="text-muted small">Минимум</div>
+          <div class="fw-bold fs-5">{{ stats.min ?? 0 }}</div>
+        </div>
+      </div>
     </div>
+
+    <div v-if="userInfo.is_superuser" class="row mb-3">
+      <div class="col-md-4">
+        <div class="form-floating">
+          <select
+            class="form-select"
+            id="userFilterSelect"
+            v-model="selectedUserId"
+            @change="fetchBuildRequests"
+          >
+            <option value="">Все пользователи</option>
+            <option v-for="u in userInfo.users" :key="u.id" :value="u.id">
+              {{ u.username }} (ID: {{ u.id }})
+            </option>
+          </select>
+          <label for="userFilterSelect">Фильтр по пользователю</label>
+        </div>
+      </div>
+    </div>
+
     <div v-if="loading" class="text-muted">Загрузка данных...</div>
 
     <table v-else class="table table-hover table-bordered">
@@ -197,7 +240,7 @@ async function fetchUserInfo() {
           <td>{{ item.request_type }}</td>
           <td>{{ item.status }}</td>
           <td>{{ item.comment }}</td>
-          <td v-if="userInfo.is_superuser">{{ usersById[item.user] ?? item.user ?? '—' }} </td>
+          <td v-if="userInfo.is_superuser">{{ usersById[item.user] ?? item.user ?? '—' }}</td>
         </tr>
       </tbody>
     </table>
@@ -223,7 +266,7 @@ async function fetchUserInfo() {
           <i class="bi bi-pen-fill"></i>
         </button>
 
-        <button class="btn btn-danger"@click="onRemoveClick(item)">
+        <button class="btn btn-danger" @click="onRemoveClick(item)">
           <i class="bi bi-x"></i>
         </button>
       </div>

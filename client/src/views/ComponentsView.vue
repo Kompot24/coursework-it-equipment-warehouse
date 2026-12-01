@@ -37,6 +37,22 @@ const usersById = computed(() =>
   Object.fromEntries((userInfo.value.users || []).map(u => [u.id, u.username]))
 );
 
+const stats = ref({
+  count: 0,
+  avg: 0,
+  max: 0,
+  min: 0
+});
+
+async function fetchStats() {
+  const params = {};
+  if (typeof selectedUserId !== 'undefined' && selectedUserId.value) {
+    params.user = selectedUserId.value;
+  }
+  const r = await axios.get('/api/components/stats/', { params });
+  stats.value = r.data;
+}
+
 async function fetchComponents() {
   loading.value = true;
   const params = {};
@@ -48,6 +64,7 @@ async function fetchComponents() {
   const r = await axios.get('/api/components/', { params });
   components.value = r.data;
   loading.value = false;
+  await fetchStats();
 }
 
 async function fetchCategories() {
@@ -256,7 +273,32 @@ function onPictureClick(url) {
     </form>
 
     <h4 class="my-4">Компоненты на складе</h4>
-
+    <div class="row g-2 mb-3">
+      <div class="col-md-3">
+        <div class="border rounded p-2 bg-light text-center">
+          <div class="text-muted small">Всего записей</div>
+          <div class="fw-bold fs-5">{{ stats.count ?? 0 }}</div>
+        </div>
+      </div>
+      <div class="col-md-3">
+        <div class="border rounded p-2 bg-light text-center">
+          <div class="text-muted small">Среднее значение</div>
+          <div class="fw-bold fs-5">{{ stats.avg ? stats.avg.toFixed(2) : 0 }}</div>
+        </div>
+      </div>
+      <div class="col-md-3">
+        <div class="border rounded p-2 bg-light text-center">
+          <div class="text-muted small">Максимум</div>
+          <div class="fw-bold fs-5">{{ stats.max ?? 0 }}</div>
+        </div>
+      </div>
+      <div class="col-md-3">
+        <div class="border rounded p-2 bg-light text-center">
+          <div class="text-muted small">Минимум</div>
+          <div class="fw-bold fs-5">{{ stats.min ?? 0 }}</div>
+        </div>
+      </div>
+    </div>
     <div v-if="userInfo.is_superuser" class="row mb-3">
       <div class="col-md-4">
         <div class="form-floating">

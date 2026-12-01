@@ -22,9 +22,26 @@ const userInfo = ref({
   is_superuser: false,
   users: []
 });
+
 const usersById = computed(() =>
   Object.fromEntries((userInfo.value.users || []).map(u => [u.id, u.username]))
 );
+
+const stats = ref({
+  count: 0,
+  avg: 0,
+  max: 0,
+  min: 0
+});
+
+async function fetchStats() {
+  const params = {};
+  if (selectedUserId.value) {
+    params.user = selectedUserId.value;
+  }
+  const r = await axios.get('/api/handover-acts/stats/', { params });
+  stats.value = r.data;
+}
 
 async function fetchHandoverActs() {
   loading.value = true;
@@ -34,6 +51,7 @@ async function fetchHandoverActs() {
   }
   const r = await axios.get('/api/handover-acts/', { params });
   handoverActs.value = r.data;
+  await fetchStats();
   loading.value = false;
 }
 
@@ -48,9 +66,9 @@ const requestsById = computed(() =>
 
 onBeforeMount(async () => {
   axios.defaults.headers.common['X-CSRFToken'] = Cookies.get('csrftoken');
+  await fetchUserInfo();
   await fetchBuildRequests();
   await fetchHandoverActs();
-  await fetchUserInfo();
 });
 
 async function onHandoverActAdd() {
@@ -168,6 +186,34 @@ async function fetchUserInfo() {
     </form>
 
     <h4 class="my-4">Акты выдачи оборудования</h4>
+
+    <div class="row g-2 mb-3">
+      <div class="col-md-3">
+        <div class="border rounded p-2 bg-light text-center">
+          <div class="text-muted small">Всего записей</div>
+          <div class="fw-bold fs-5">{{ stats.count ?? 0 }}</div>
+        </div>
+      </div>
+      <div class="col-md-3">
+        <div class="border rounded p-2 bg-light text-center">
+          <div class="text-muted small">Среднее значение</div>
+          <div class="fw-bold fs-5">{{ stats.avg ? stats.avg.toFixed(2) : 0 }}</div>
+        </div>
+      </div>
+      <div class="col-md-3">
+        <div class="border rounded p-2 bg-light text-center">
+          <div class="text-muted small">Максимум</div>
+          <div class="fw-bold fs-5">{{ stats.max ?? 0 }}</div>
+        </div>
+      </div>
+      <div class="col-md-3">
+        <div class="border rounded p-2 bg-light text-center">
+          <div class="text-muted small">Минимум</div>
+          <div class="fw-bold fs-5">{{ stats.min ?? 0 }}</div>
+        </div>
+      </div>
+    </div>
+
     <div v-if="userInfo.is_superuser" class="row mb-3">
       <div class="col-md-4">
         <div class="form-floating">
@@ -186,6 +232,7 @@ async function fetchUserInfo() {
         </div>
       </div>
     </div>
+
     <div v-if="loading" class="text-muted">Загрузка данных...</div>
 
     <table v-else class="table table-hover table-bordered">
@@ -233,7 +280,7 @@ async function fetchUserInfo() {
           <i class="bi bi-pen-fill"></i>
         </button>
 
-        <button class="btn btn-danger"@click="onRemoveClick(item)">
+        <button class="btn btn-danger" @click="onRemoveClick(item)">
           <i class="bi bi-x"></i>
         </button>
       </div>
