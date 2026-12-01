@@ -23,6 +23,49 @@ const userInfo = ref({
   users: []
 });
 
+const filters = ref({
+  id: '',
+  inventory_tag: '',
+  workplace_location: '',
+  request: '',
+  receiver_user: '',
+  issuer_user: ''
+});
+
+let filterTimer = null;
+function onFilterInput() {
+  clearTimeout(filterTimer);
+  filterTimer = setTimeout(() => {
+    fetchHandoverActs();
+  }, 300);
+}
+
+function resetFilters() {
+  selectedUserId.value = '';
+  filters.value = {
+    id: '',
+    inventory_tag: '',
+    workplace_location: '',
+    request: '',
+    receiver_user: '',
+    issuer_user: ''
+  };
+  fetchHandoverActs();
+}
+
+function buildFilterParams() {
+  const params = {};
+  if (selectedUserId.value) {
+    params.user = selectedUserId.value;
+  }
+  for (const [key, val] of Object.entries(filters.value)) {
+    if (val !== '' && val !== null) {
+      params[key] = val;
+    }
+  }
+  return params;
+}
+
 const usersById = computed(() =>
   Object.fromEntries((userInfo.value.users || []).map(u => [u.id, u.username]))
 );
@@ -35,21 +78,13 @@ const stats = ref({
 });
 
 async function fetchStats() {
-  const params = {};
-  if (selectedUserId.value) {
-    params.user = selectedUserId.value;
-  }
-  const r = await axios.get('/api/handover-acts/stats/', { params });
+  const r = await axios.get('/api/handover-acts/stats/', { params: buildFilterParams() });
   stats.value = r.data;
 }
 
 async function fetchHandoverActs() {
   loading.value = true;
-  const params = {};
-  if (selectedUserId.value) {
-    params.user = selectedUserId.value;
-  }
-  const r = await axios.get('/api/handover-acts/', { params });
+  const r = await axios.get('/api/handover-acts/', { params: buildFilterParams() });
   handoverActs.value = r.data;
   await fetchStats();
   loading.value = false;
@@ -125,67 +160,44 @@ async function fetchUserInfo() {
 
         <div class="col-md-4">
           <div class="form-floating">
-            <input
-              type="text"
-              class="form-control"
-              id="tagInput"
-              v-model="handoverActToAdd.inventory_tag"
-              required
-            />
+            <input type="text" class="form-control" id="tagInput" v-model="handoverActToAdd.inventory_tag" required />
             <label for="tagInput">Инвентарный номер</label>
           </div>
         </div>
 
         <div class="col-md-4">
           <div class="form-floating">
-            <input
-              type="text"
-              class="form-control"
-              id="locationInput"
-              v-model="handoverActToAdd.workplace_location"
-              required
-            />
+            <input type="text" class="form-control" id="locationInput" v-model="handoverActToAdd.workplace_location" required />
             <label for="locationInput">Место установки (кабинет)</label>
           </div>
         </div>
 
         <div class="col-md-6">
           <div class="form-floating">
-            <input
-              type="number"
-              class="form-control"
-              id="receiverInput"
-              v-model="handoverActToAdd.receiver_user"
-              min="1"
-              required
-            />
+            <input type="number" class="form-control" id="receiverInput" v-model="handoverActToAdd.receiver_user" min="1" required />
             <label for="receiverInput">ID получателя</label>
           </div>
         </div>
 
         <div class="col-md-6">
           <div class="form-floating">
-            <input
-              type="number"
-              class="form-control"
-              id="issuerInput"
-              v-model="handoverActToAdd.issuer_user"
-              min="1"
-              required
-            />
+            <input type="number" class="form-control" id="issuerInput" v-model="handoverActToAdd.issuer_user" min="1" required />
             <label for="issuerInput">ID инженера</label>
           </div>
         </div>
 
         <div class="col-12">
-          <button class="btn btn-primary" type="submit">
-            Добавить
-          </button>
+          <button class="btn btn-primary" type="submit">Добавить</button>
         </div>
       </div>
     </form>
 
-    <h4 class="my-4">Акты выдачи оборудования</h4>
+    <div class="d-flex justify-content-between align-items-center my-4">
+      <h4 class="mb-0">Акты выдачи оборудования</h4>
+      <button class="btn btn-outline-secondary btn-sm" @click="resetFilters">
+        Сбросить фильтры
+      </button>
+    </div>
 
     <div class="row g-2 mb-3">
       <div class="col-md-3">
@@ -214,28 +226,7 @@ async function fetchUserInfo() {
       </div>
     </div>
 
-    <div v-if="userInfo.is_superuser" class="row mb-3">
-      <div class="col-md-4">
-        <div class="form-floating">
-          <select
-            class="form-select"
-            id="userFilterSelect"
-            v-model="selectedUserId"
-            @change="fetchHandoverActs"
-          >
-            <option value="">Все пользователи</option>
-            <option v-for="u in userInfo.users" :key="u.id" :value="u.id">
-              {{ u.username }} (ID: {{ u.id }})
-            </option>
-          </select>
-          <label for="userFilterSelect">Фильтр по пользователю</label>
-        </div>
-      </div>
-    </div>
-
-    <div v-if="loading" class="text-muted">Загрузка данных...</div>
-
-    <table v-else class="table table-hover table-bordered">
+    <table class="table table-hover table-bordered align-middle">
       <thead class="table-light">
         <tr>
           <th>ID</th>
@@ -246,9 +237,43 @@ async function fetchUserInfo() {
           <th>Выдал</th>
           <th v-if="userInfo.is_superuser">Пользователь</th>
         </tr>
+        <tr>
+          <th style="width: 80px;">
+            <input type="number" class="form-control form-control-sm" placeholder="ID" v-model="filters.id" @input="onFilterInput" />
+          </th>
+          <th>
+            <input type="text" class="form-control form-control-sm" placeholder="Инв. №..." v-model="filters.inventory_tag" @input="onFilterInput" />
+          </th>
+          <th>
+            <input type="text" class="form-control form-control-sm" placeholder="Кабинет..." v-model="filters.workplace_location" @input="onFilterInput" />
+          </th>
+          <th>
+            <select class="form-select form-select-sm" v-model="filters.request" @change="fetchHandoverActs">
+              <option value="">Все заявки</option>
+              <option v-for="req in buildRequests" :key="req.id" :value="req.id">
+                Заявка #{{ req.id }} ({{ req.target_workload }})
+              </option>
+            </select>
+          </th>
+          <th style="width: 110px;">
+            <input type="number" class="form-control form-control-sm" placeholder="ID получ." v-model="filters.receiver_user" @input="onFilterInput" />
+          </th>
+          <th style="width: 110px;">
+            <input type="number" class="form-control form-control-sm" placeholder="ID инж." v-model="filters.issuer_user" @input="onFilterInput" />
+          </th>
+          <th v-if="userInfo.is_superuser">
+            <select class="form-select form-select-sm" v-model="selectedUserId" @change="fetchHandoverActs">
+              <option value="">Все</option>
+              <option v-for="u in userInfo.users" :key="u.id" :value="u.id">{{ u.username }}</option>
+            </select>
+          </th>
+        </tr>
       </thead>
       <tbody>
-        <tr v-for="item in handoverActs" :key="item.id">
+        <tr v-if="loading">
+          <td :colspan="userInfo.is_superuser ? 7 : 6" class="text-center text-muted">Загрузка данных...</td>
+        </tr>
+        <tr v-else v-for="item in handoverActs" :key="item.id">
           <td>{{ item.id }}</td>
           <td><code>{{ item.inventory_tag }}</code></td>
           <td>{{ item.workplace_location }}</td>
@@ -271,15 +296,9 @@ async function fetchUserInfo() {
       </div>
 
       <div class="d-flex gap-2">
-        <button
-          class="btn btn-success"
-          data-bs-toggle="modal"
-          data-bs-target="#editHandoverActModal"
-          @click="onEditClick(item)"
-        >
+        <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#editHandoverActModal" @click="onEditClick(item)">
           <i class="bi bi-pen-fill"></i>
         </button>
-
         <button class="btn btn-danger" @click="onRemoveClick(item)">
           <i class="bi bi-x"></i>
         </button>
@@ -291,12 +310,7 @@ async function fetchUserInfo() {
         <div class="modal-content">
           <div class="modal-header">
             <h1 class="modal-title fs-5">Редактировать акт выдачи</h1>
-            <button
-              type="button"
-              class="btn-close"
-              data-bs-dismiss="modal"
-              aria-label="Close"
-            ></button>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
           </div>
           <div class="modal-body">
             <div class="row g-3">
@@ -312,72 +326,33 @@ async function fetchUserInfo() {
               </div>
               <div class="col-12">
                 <div class="form-floating">
-                  <input
-                    type="text"
-                    class="form-control"
-                    id="editTagInput"
-                    v-model="handoverActToEdit.inventory_tag"
-                    required
-                  />
+                  <input type="text" class="form-control" id="editTagInput" v-model="handoverActToEdit.inventory_tag" required />
                   <label for="editTagInput">Инвентарный номер</label>
                 </div>
               </div>
               <div class="col-12">
                 <div class="form-floating">
-                  <input
-                    type="text"
-                    class="form-control"
-                    id="editLocationInput"
-                    v-model="handoverActToEdit.workplace_location"
-                    required
-                  />
+                  <input type="text" class="form-control" id="editLocationInput" v-model="handoverActToEdit.workplace_location" required />
                   <label for="editLocationInput">Место установки (кабинет)</label>
                 </div>
               </div>
               <div class="col-12">
                 <div class="form-floating">
-                  <input
-                    type="number"
-                    class="form-control"
-                    id="editReceiverInput"
-                    v-model="handoverActToEdit.receiver_user"
-                    min="1"
-                    required
-                  />
+                  <input type="number" class="form-control" id="editReceiverInput" v-model="handoverActToEdit.receiver_user" min="1" required />
                   <label for="editReceiverInput">ID получателя</label>
                 </div>
               </div>
               <div class="col-12">
                 <div class="form-floating">
-                  <input
-                    type="number"
-                    class="form-control"
-                    id="editIssuerInput"
-                    v-model="handoverActToEdit.issuer_user"
-                    min="1"
-                    required
-                  />
+                  <input type="number" class="form-control" id="editIssuerInput" v-model="handoverActToEdit.issuer_user" min="1" required />
                   <label for="editIssuerInput">ID инженера</label>
                 </div>
               </div>
             </div>
           </div>
           <div class="modal-footer">
-            <button
-              type="button"
-              class="btn btn-secondary"
-              data-bs-dismiss="modal"
-            >
-              Закрыть
-            </button>
-            <button
-              data-bs-dismiss="modal"
-              type="button"
-              class="btn btn-primary"
-              @click="onUpdateHandoverAct"
-            >
-              Сохранить
-            </button>
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Закрыть</button>
+            <button data-bs-dismiss="modal" type="button" class="btn btn-primary" @click="onUpdateHandoverAct">Сохранить</button>
           </div>
         </div>
       </div>

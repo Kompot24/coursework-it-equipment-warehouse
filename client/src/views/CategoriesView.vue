@@ -18,6 +18,41 @@ const categoryAddPictureUrl = ref('');
 const categoryEditPictureRef = ref(null);
 const previewPictureUrl = ref('');
 
+const filters = ref({
+  id: '',
+  name: '',
+  is_standalone: '',
+  has_picture: ''
+});
+
+let filterTimer = null;
+function onFilterInput() {
+  clearTimeout(filterTimer);
+  filterTimer = setTimeout(() => {
+    fetchCategories();
+  }, 300);
+}
+
+function resetFilters() {
+  filters.value = {
+    id: '',
+    name: '',
+    is_standalone: '',
+    has_picture: ''
+  };
+  fetchCategories();
+}
+
+function buildFilterParams() {
+  const params = {};
+  for (const [key, val] of Object.entries(filters.value)) {
+    if (val !== '' && val !== null) {
+      params[key] = val;
+    }
+  }
+  return params;
+}
+
 const stats = ref({
   count: 0,
   avg: 0,
@@ -26,13 +61,13 @@ const stats = ref({
 });
 
 async function fetchStats() {
-  const r = await axios.get('/api/categories/stats/');
+  const r = await axios.get('/api/categories/stats/', { params: buildFilterParams() });
   stats.value = r.data;
 }
 
 async function fetchCategories() {
   loading.value = true;
-  const r = await axios.get('/api/categories/');
+  const r = await axios.get('/api/categories/', { params: buildFilterParams() });
   categories.value = r.data;
   await fetchStats();
   loading.value = false;
@@ -104,43 +139,33 @@ function onPictureClick(url) {
       <div class="row g-3">
         <div class="col-md-6">
           <div class="form-floating">
-            <input
-              type="text"
-              class="form-control"
-              id="categoryNameInput"
-              v-model="categoryToAdd.name"
-              required
-            />
+            <input type="text" class="form-control" id="categoryNameInput" v-model="categoryToAdd.name" required />
             <label for="categoryNameInput">Название категории</label>
           </div>
         </div>
 
         <div class="col-md-4 d-flex align-items-center">
           <div class="form-check">
-            <input
-              class="form-check-input"
-              type="checkbox"
-              id="checkStandaloneAdd"
-              v-model="categoryToAdd.is_standalone"
-            />
-            <label class="form-check-label" for="checkStandaloneAdd">
-              Самостоятельное устройство
-            </label>
+            <input class="form-check-input" type="checkbox" id="checkStandaloneAdd" v-model="categoryToAdd.is_standalone" />
+            <label class="form-check-label" for="checkStandaloneAdd">Самостоятельное устройство</label>
           </div>
         </div>
         <div class="col-auto">
-          <input class="form-control" type="file" ref="categoryPictureRef" @change="categoryAddPictureChange">
+          <input class="form-control" type="file" ref="categoryPictureRef" @change="categoryAddPictureChange" />
         </div>
 
         <div class="col-12">
-          <button class="btn btn-primary" type="submit">
-            Добавить
-          </button>
+          <button class="btn btn-primary" type="submit">Добавить</button>
         </div>
       </div>
     </form>
 
-    <h4 class="my-4">Категории на складе</h4>
+    <div class="d-flex justify-content-between align-items-center my-4">
+      <h4 class="mb-0">Категории на складе</h4>
+      <button class="btn btn-outline-secondary btn-sm" @click="resetFilters">
+        Сбросить фильтры
+      </button>
+    </div>
 
     <div class="row g-2 mb-3">
       <div class="col-md-3">
@@ -169,9 +194,7 @@ function onPictureClick(url) {
       </div>
     </div>
 
-    <div v-if="loading" class="text-muted">Загрузка данных...</div>
-
-    <table v-else class="table table-hover table-bordered">
+    <table class="table table-hover table-bordered align-middle">
       <thead class="table-light">
         <tr>
           <th>ID</th>
@@ -179,14 +202,39 @@ function onPictureClick(url) {
           <th>Тип</th>
           <th>Изображение</th>
         </tr>
+        <tr>
+          <th style="width: 80px;">
+            <input type="number" class="form-control form-control-sm" placeholder="ID" v-model="filters.id" @input="onFilterInput" />
+          </th>
+          <th>
+            <input type="text" class="form-control form-control-sm" placeholder="Название..." v-model="filters.name" @input="onFilterInput" />
+          </th>
+          <th>
+            <select class="form-select form-select-sm" v-model="filters.is_standalone" @change="fetchCategories">
+              <option value="">Все</option>
+              <option value="true">Самостоятельное устройство</option>
+              <option value="false">Комплектующее</option>
+            </select>
+          </th>
+          <th>
+            <select class="form-select form-select-sm" v-model="filters.has_picture" @change="fetchCategories">
+              <option value="">Все</option>
+              <option value="true">С фото</option>
+              <option value="false">Без фото</option>
+            </select>
+          </th>
+        </tr>
       </thead>
       <tbody>
-        <tr v-for="item in categories" :key="item.id">
+        <tr v-if="loading">
+          <td colspan="4" class="text-center text-muted">Загрузка данных...</td>
+        </tr>
+        <tr v-else v-for="item in categories" :key="item.id">
           <td>{{ item.id }}</td>
           <td><strong>{{ item.name }}</strong></td>
           <td>{{ item.is_standalone ? 'Самостоятельное устройство' : 'Комплектующее' }}</td>
           <td v-if="item.picture">
-            <img :src="item.picture" style="max-height: 60px; cursor: pointer;" class="rounded border shadow-sm" @click="onPictureClick(item.picture)"/>
+            <img :src="item.picture" style="max-height: 60px; cursor: pointer;" class="rounded border shadow-sm" @click="onPictureClick(item.picture)" />
           </td>
           <td v-else class="text-muted">Нет фото</td>
         </tr>
@@ -205,15 +253,9 @@ function onPictureClick(url) {
       </div>
 
       <div class="d-flex gap-2">
-        <button
-          class="btn btn-success"
-          data-bs-toggle="modal"
-          data-bs-target="#editCategoryModal"
-          @click="onEditClick(item)"
-        >
+        <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#editCategoryModal" @click="onEditClick(item)">
           <i class="bi bi-pen-fill"></i>
         </button>
-
         <button class="btn btn-danger" @click="onRemoveClick(item)">
           <i class="bi bi-x"></i>
         </button>
@@ -225,75 +267,45 @@ function onPictureClick(url) {
         <div class="modal-content">
           <div class="modal-header">
             <h1 class="modal-title fs-5">Редактировать категорию</h1>
-            <button
-              type="button"
-              class="btn-close"
-              data-bs-dismiss="modal"
-              aria-label="Close"
-            ></button>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
           </div>
           <div class="modal-body">
             <div class="row g-3">
               <div class="col-12">
                 <div class="form-floating">
-                  <input
-                    type="text"
-                    class="form-control"
-                    id="editCategoryName"
-                    v-model="categoryToEdit.name"
-                    required
-                  />
+                  <input type="text" class="form-control" id="editCategoryName" v-model="categoryToEdit.name" required />
                   <label for="editCategoryName">Название категории</label>
                 </div>
               </div>
               <div class="col-12">
                 <div class="form-check">
-                  <input
-                    class="form-check-input"
-                    type="checkbox"
-                    id="editStandaloneCheck"
-                    v-model="categoryToEdit.is_standalone"
-                  />
-                  <label class="form-check-label" for="editStandaloneCheck">
-                    Самостоятельное устройство
-                  </label>
+                  <input class="form-check-input" type="checkbox" id="editStandaloneCheck" v-model="categoryToEdit.is_standalone" />
+                  <label class="form-check-label" for="editStandaloneCheck">Самостоятельное устройство</label>
                 </div>
               </div>
               <div class="col-12">
                 <label class="form-label">Заменить изображение</label>
-                <input class="form-control" type="file" ref="categoryEditPictureRef">
+                <input class="form-control" type="file" ref="categoryEditPictureRef" />
               </div>
             </div>
           </div>
           <div class="modal-footer">
-            <button
-              type="button"
-              class="btn btn-secondary"
-              data-bs-dismiss="modal"
-            >
-              Закрыть
-            </button>
-            <button
-              data-bs-dismiss="modal"
-              type="button"
-              class="btn btn-primary"
-              @click="onUpdateCategory"
-            >
-              Сохранить
-            </button>
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Закрыть</button>
+            <button data-bs-dismiss="modal" type="button" class="btn btn-primary" @click="onUpdateCategory">Сохранить</button>
           </div>
         </div>
       </div>
     </div>
-  </div>
-  <div class="modal fade" id="picturePreviewModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-lg">
-      <div class="modal-content">
-        <div class="modal-header border-0 pb-0">
-          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-        </div>
-        <div class="modal-body text-center pt-0">
-          <img :src="previewPictureUrl" class="img-fluid rounded shadow"/>
+
+    <div class="modal fade" id="picturePreviewModal" tabindex="-1" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content">
+          <div class="modal-header border-0 pb-0">
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body text-center pt-0">
+            <img :src="previewPictureUrl" class="img-fluid rounded shadow" />
+          </div>
         </div>
       </div>
     </div>

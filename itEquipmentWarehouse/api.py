@@ -2,7 +2,7 @@ from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
-from django.db.models import Avg, Count, Max, Min
+from django.db.models import Avg, Count, Max, Min, Q
 
 from itEquipmentWarehouse.models import Component, Category, BuildRequest, AssemblyItem, HandoverAct
 from itEquipmentWarehouse.serializers import (
@@ -17,6 +17,31 @@ from itEquipmentWarehouse.serializers import (
 class CategoryViewSet(viewsets.ModelViewSet):
     queryset = Category.objects.all()
     serializer_class = CategorySerializer
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+
+        item_id = self.request.query_params.get('id')
+        if item_id and item_id.isdigit():
+            qs = qs.filter(id=item_id)
+
+        name = self.request.query_params.get('name')
+        if name:
+            qs = qs.filter(name__icontains=name)
+
+        is_standalone = self.request.query_params.get('is_standalone')
+        if is_standalone == 'true':
+            qs = qs.filter(is_standalone=True)
+        elif is_standalone == 'false':
+            qs = qs.filter(is_standalone=False)
+
+        has_picture = self.request.query_params.get('has_picture')
+        if has_picture == 'true':
+            qs = qs.exclude(picture='').exclude(picture__isnull=True)
+        elif has_picture == 'false':
+            qs = qs.filter(Q(picture='') | Q(picture__isnull=True))
+
+        return qs
 
     class StatsSerializer(serializers.Serializer):
         count = serializers.IntegerField()
@@ -50,8 +75,42 @@ class ComponentViewSet(viewsets.ModelViewSet):
             qs = qs.filter(user=self.request.user)
         else:
             user_id = self.request.query_params.get('user')
-            if user_id:
+            if user_id and user_id.isdigit():
                 qs = qs.filter(user_id=user_id)
+
+        item_id = self.request.query_params.get('id')
+        if item_id and item_id.isdigit():
+            qs = qs.filter(id=item_id)
+
+        model_name = self.request.query_params.get('model_name')
+        if model_name:
+            qs = qs.filter(model_name__icontains=model_name)
+
+        serial_number = self.request.query_params.get('serial_number')
+        if serial_number:
+            qs = qs.filter(serial_number__icontains=serial_number)
+
+        specifications = self.request.query_params.get('specifications')
+        if specifications:
+            qs = qs.filter(specifications__icontains=specifications)
+
+        quantity_stock = self.request.query_params.get('quantity_stock')
+        if quantity_stock and quantity_stock.isdigit():
+            qs = qs.filter(quantity_stock=quantity_stock)
+
+        status = self.request.query_params.get('status')
+        if status:
+            qs = qs.filter(status__iexact=status)
+
+        category_id = self.request.query_params.get('category')
+        if category_id and category_id.isdigit():
+            qs = qs.filter(category_id=category_id)
+
+        has_picture = self.request.query_params.get('has_picture')
+        if has_picture == 'true':
+            qs = qs.exclude(picture='').exclude(picture__isnull=True)
+        elif has_picture == 'false':
+            qs = qs.filter(Q(picture='') | Q(picture__isnull=True))
 
         return qs
 
@@ -87,8 +146,32 @@ class BuildRequestViewSet(viewsets.ModelViewSet):
             qs = qs.filter(user=self.request.user)
         else:
             user_id = self.request.query_params.get('user')
-            if user_id:
+            if user_id and user_id.isdigit():
                 qs = qs.filter(user_id=user_id)
+
+        item_id = self.request.query_params.get('id')
+        if item_id and item_id.isdigit():
+            qs = qs.filter(id=item_id)
+
+        target_workload = self.request.query_params.get('target_workload')
+        if target_workload:
+            qs = qs.filter(target_workload__icontains=target_workload)
+
+        employee_id = self.request.query_params.get('employee')
+        if employee_id and employee_id.isdigit():
+            qs = qs.filter(employee_id=employee_id)
+
+        request_type = self.request.query_params.get('request_type')
+        if request_type:
+            qs = qs.filter(request_type=request_type)
+
+        status = self.request.query_params.get('status')
+        if status:
+            qs = qs.filter(status=status)
+
+        comment = self.request.query_params.get('comment')
+        if comment:
+            qs = qs.filter(comment__icontains=comment)
 
         return qs
 
@@ -124,8 +207,24 @@ class AssemblyItemViewSet(viewsets.ModelViewSet):
             qs = qs.filter(user=self.request.user)
         else:
             user_id = self.request.query_params.get('user')
-            if user_id:
+            if user_id and user_id.isdigit():
                 qs = qs.filter(user_id=user_id)
+
+        item_id = self.request.query_params.get('id')
+        if item_id and item_id.isdigit():
+            qs = qs.filter(id=item_id)
+
+        request_id = self.request.query_params.get('request')
+        if request_id and request_id.isdigit():
+            qs = qs.filter(request_id=request_id)
+
+        component_id = self.request.query_params.get('component')
+        if component_id and component_id.isdigit():
+            qs = qs.filter(component_id=component_id)
+
+        quantity = self.request.query_params.get('quantity')
+        if quantity and quantity.isdigit():
+            qs = qs.filter(quantity=quantity)
 
         return qs
 
@@ -161,8 +260,32 @@ class HandoverActViewSet(viewsets.ModelViewSet):
             qs = qs.filter(user=self.request.user)
         else:
             user_id = self.request.query_params.get('user')
-            if user_id:
+            if user_id and user_id.isdigit():
                 qs = qs.filter(user_id=user_id)
+
+        item_id = self.request.query_params.get('id')
+        if item_id and item_id.isdigit():
+            qs = qs.filter(id=item_id)
+
+        inventory_tag = self.request.query_params.get('inventory_tag')
+        if inventory_tag:
+            qs = qs.filter(inventory_tag__icontains=inventory_tag)
+
+        workplace_location = self.request.query_params.get('workplace_location')
+        if workplace_location:
+            qs = qs.filter(workplace_location__icontains=workplace_location)
+
+        request_id = self.request.query_params.get('request')
+        if request_id and request_id.isdigit():
+            qs = qs.filter(request_id=request_id)
+
+        receiver_user = self.request.query_params.get('receiver_user')
+        if receiver_user and receiver_user.isdigit():
+            qs = qs.filter(receiver_user_id=receiver_user)
+
+        issuer_user = self.request.query_params.get('issuer_user')
+        if issuer_user and issuer_user.isdigit():
+            qs = qs.filter(issuer_user_id=issuer_user)
 
         return qs
 

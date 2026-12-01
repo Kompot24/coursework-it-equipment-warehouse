@@ -22,6 +22,45 @@ const userInfo = ref({
   users: []
 });
 
+const filters = ref({
+  id: '',
+  request: '',
+  component: '',
+  quantity: ''
+});
+
+let filterTimer = null;
+function onFilterInput() {
+  clearTimeout(filterTimer);
+  filterTimer = setTimeout(() => {
+    fetchAssemblyItems();
+  }, 300);
+}
+
+function resetFilters() {
+  selectedUserId.value = '';
+  filters.value = {
+    id: '',
+    request: '',
+    component: '',
+    quantity: ''
+  };
+  fetchAssemblyItems();
+}
+
+function buildFilterParams() {
+  const params = {};
+  if (selectedUserId.value) {
+    params.user = selectedUserId.value;
+  }
+  for (const [key, val] of Object.entries(filters.value)) {
+    if (val !== '' && val !== null) {
+      params[key] = val;
+    }
+  }
+  return params;
+}
+
 const usersById = computed(() =>
   Object.fromEntries((userInfo.value.users || []).map(u => [u.id, u.username]))
 );
@@ -34,21 +73,13 @@ const stats = ref({
 });
 
 async function fetchStats() {
-  const params = {};
-  if (selectedUserId.value) {
-    params.user = selectedUserId.value;
-  }
-  const r = await axios.get('/api/assembly-items/stats/', { params });
+  const r = await axios.get('/api/assembly-items/stats/', { params: buildFilterParams() });
   stats.value = r.data;
 }
 
 async function fetchAssemblyItems() {
   loading.value = true;
-  const params = {};
-  if (selectedUserId.value) {
-    params.user = selectedUserId.value;
-  }
-  const r = await axios.get('/api/assembly-items/', { params });
+  const r = await axios.get('/api/assembly-items/', { params: buildFilterParams() });
   assemblyItems.value = r.data;
   await fetchStats();
   loading.value = false;
@@ -133,9 +164,7 @@ async function fetchUserInfo() {
         <div class="col-md-5">
           <div class="form-floating">
             <select class="form-select" id="compSelect" v-model="assemblyItemToAdd.component" required>
-              <option :value="c.id" v-for="c in components" :key="c.id">
-                {{ c.model_name }}
-              </option>
+              <option :value="c.id" v-for="c in components" :key="c.id">{{ c.model_name }}</option>
             </select>
             <label for="compSelect">Компонент</label>
           </div>
@@ -143,27 +172,23 @@ async function fetchUserInfo() {
 
         <div class="col-md-2">
           <div class="form-floating">
-            <input
-              type="number"
-              class="form-control"
-              id="quantityAdd"
-              v-model="assemblyItemToAdd.quantity"
-              min="1"
-              required
-            />
+            <input type="number" class="form-control" id="quantityAdd" v-model="assemblyItemToAdd.quantity" min="1" required />
             <label for="quantityAdd">Количество</label>
           </div>
         </div>
 
         <div class="col-12">
-          <button class="btn btn-primary" type="submit">
-            Добавить
-          </button>
+          <button class="btn btn-primary" type="submit">Добавить</button>
         </div>
       </div>
     </form>
 
-    <h4 class="my-4">Детали сборок</h4>
+    <div class="d-flex justify-content-between align-items-center my-4">
+      <h4 class="mb-0">Детали сборок</h4>
+      <button class="btn btn-outline-secondary btn-sm" @click="resetFilters">
+        Сбросить фильтры
+      </button>
+    </div>
 
     <div class="row g-2 mb-3">
       <div class="col-md-3">
@@ -192,28 +217,7 @@ async function fetchUserInfo() {
       </div>
     </div>
 
-    <div v-if="userInfo.is_superuser" class="row mb-3">
-      <div class="col-md-4">
-        <div class="form-floating">
-          <select
-            class="form-select"
-            id="userFilterSelect"
-            v-model="selectedUserId"
-            @change="fetchAssemblyItems"
-          >
-            <option value="">Все пользователи</option>
-            <option v-for="u in userInfo.users" :key="u.id" :value="u.id">
-              {{ u.username }} (ID: {{ u.id }})
-            </option>
-          </select>
-          <label for="userFilterSelect">Фильтр по пользователю</label>
-        </div>
-      </div>
-    </div>
-
-    <div v-if="loading" class="text-muted">Загрузка данных...</div>
-
-    <table v-else class="table table-hover table-bordered">
+    <table class="table table-hover table-bordered align-middle">
       <thead class="table-light">
         <tr>
           <th>ID</th>
@@ -222,9 +226,40 @@ async function fetchUserInfo() {
           <th>Количество</th>
           <th v-if="userInfo.is_superuser">Пользователь</th>
         </tr>
+        <tr>
+          <th style="width: 80px;">
+            <input type="number" class="form-control form-control-sm" placeholder="ID" v-model="filters.id" @input="onFilterInput" />
+          </th>
+          <th>
+            <select class="form-select form-select-sm" v-model="filters.request" @change="fetchAssemblyItems">
+              <option value="">Все заявки</option>
+              <option v-for="req in buildRequests" :key="req.id" :value="req.id">
+                Заявка #{{ req.id }} ({{ req.target_workload }})
+              </option>
+            </select>
+          </th>
+          <th>
+            <select class="form-select form-select-sm" v-model="filters.component" @change="fetchAssemblyItems">
+              <option value="">Все компоненты</option>
+              <option v-for="c in components" :key="c.id" :value="c.id">{{ c.model_name }}</option>
+            </select>
+          </th>
+          <th style="width: 110px;">
+            <input type="number" class="form-control form-control-sm" placeholder="Кол-во" v-model="filters.quantity" @input="onFilterInput" />
+          </th>
+          <th v-if="userInfo.is_superuser">
+            <select class="form-select form-select-sm" v-model="selectedUserId" @change="fetchAssemblyItems">
+              <option value="">Все</option>
+              <option v-for="u in userInfo.users" :key="u.id" :value="u.id">{{ u.username }}</option>
+            </select>
+          </th>
+        </tr>
       </thead>
       <tbody>
-        <tr v-for="item in assemblyItems" :key="item.id">
+        <tr v-if="loading">
+          <td :colspan="userInfo.is_superuser ? 5 : 4" class="text-center text-muted">Загрузка данных...</td>
+        </tr>
+        <tr v-else v-for="item in assemblyItems" :key="item.id">
           <td>{{ item.id }}</td>
           <td>Заявка #{{ item.request }} ({{ requestsById[item.request] ?? item.request }})</td>
           <td><strong>{{ componentsById[item.component] ?? item.component }}</strong></td>
@@ -246,15 +281,9 @@ async function fetchUserInfo() {
       </div>
 
       <div class="d-flex gap-2">
-        <button
-          class="btn btn-success"
-          data-bs-toggle="modal"
-          data-bs-target="#editAssemblyItemModal"
-          @click="onEditClick(item)"
-        >
+        <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#editAssemblyItemModal" @click="onEditClick(item)">
           <i class="bi bi-pen-fill"></i>
         </button>
-
         <button class="btn btn-danger" @click="onRemoveClick(item)">
           <i class="bi bi-x"></i>
         </button>
@@ -266,12 +295,7 @@ async function fetchUserInfo() {
         <div class="modal-content">
           <div class="modal-header">
             <h1 class="modal-title fs-5">Редактировать деталь сборки</h1>
-            <button
-              type="button"
-              class="btn-close"
-              data-bs-dismiss="modal"
-              aria-label="Close"
-            ></button>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
           </div>
           <div class="modal-body">
             <div class="row g-3">
@@ -288,44 +312,22 @@ async function fetchUserInfo() {
               <div class="col-12">
                 <div class="form-floating">
                   <select class="form-select" id="editCompSelect" v-model="assemblyItemToEdit.component" required>
-                    <option :value="c.id" v-for="c in components" :key="c.id">
-                      {{ c.model_name }}
-                    </option>
+                    <option :value="c.id" v-for="c in components" :key="c.id">{{ c.model_name }}</option>
                   </select>
                   <label for="editCompSelect">Компонент</label>
                 </div>
               </div>
               <div class="col-12">
                 <div class="form-floating">
-                  <input
-                    type="number"
-                    class="form-control"
-                    id="editQuantityInput"
-                    v-model="assemblyItemToEdit.quantity"
-                    min="1"
-                    required
-                  />
+                  <input type="number" class="form-control" id="editQuantityInput" v-model="assemblyItemToEdit.quantity" min="1" required />
                   <label for="editQuantityInput">Количество</label>
                 </div>
               </div>
             </div>
           </div>
           <div class="modal-footer">
-            <button
-              type="button"
-              class="btn btn-secondary"
-              data-bs-dismiss="modal"
-            >
-              Закрыть
-            </button>
-            <button
-              data-bs-dismiss="modal"
-              type="button"
-              class="btn btn-primary"
-              @click="onUpdateAssemblyItem"
-            >
-              Сохранить
-            </button>
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Закрыть</button>
+            <button data-bs-dismiss="modal" type="button" class="btn btn-primary" @click="onUpdateAssemblyItem">Сохранить</button>
           </div>
         </div>
       </div>

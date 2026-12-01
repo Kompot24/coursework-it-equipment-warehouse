@@ -3,6 +3,18 @@ import { computed, onBeforeMount, ref } from 'vue';
 import axios from 'axios';
 import Cookies from 'js-cookie';
 
+const typeLabels = {
+  assembly: 'Сборка',
+  upgrade: 'Апгрейд'
+};
+
+const statusLabels = {
+  pending: 'Ожидает',
+  in_progress: 'В сборке',
+  completed: 'Готово',
+  cancelled: 'Отменено'
+};
+
 const buildRequests = ref([]);
 const buildRequestToAdd = ref({
   employee: 1,
@@ -22,6 +34,49 @@ const userInfo = ref({
   users: []
 });
 
+const filters = ref({
+  id: '',
+  target_workload: '',
+  employee: '',
+  request_type: '',
+  status: '',
+  comment: ''
+});
+
+let filterTimer = null;
+function onFilterInput() {
+  clearTimeout(filterTimer);
+  filterTimer = setTimeout(() => {
+    fetchBuildRequests();
+  }, 300);
+}
+
+function resetFilters() {
+  selectedUserId.value = '';
+  filters.value = {
+    id: '',
+    target_workload: '',
+    employee: '',
+    request_type: '',
+    status: '',
+    comment: ''
+  };
+  fetchBuildRequests();
+}
+
+function buildFilterParams() {
+  const params = {};
+  if (selectedUserId.value) {
+    params.user = selectedUserId.value;
+  }
+  for (const [key, val] of Object.entries(filters.value)) {
+    if (val !== '' && val !== null) {
+      params[key] = val;
+    }
+  }
+  return params;
+}
+
 const usersById = computed(() =>
   Object.fromEntries((userInfo.value.users || []).map(u => [u.id, u.username]))
 );
@@ -34,21 +89,13 @@ const stats = ref({
 });
 
 async function fetchStats() {
-  const params = {};
-  if (selectedUserId.value) {
-    params.user = selectedUserId.value;
-  }
-  const r = await axios.get('/api/build-requests/stats/', { params });
+  const r = await axios.get('/api/build-requests/stats/', { params: buildFilterParams() });
   stats.value = r.data;
 }
 
 async function fetchBuildRequests() {
   loading.value = true;
-  const params = {};
-  if (selectedUserId.value) {
-    params.user = selectedUserId.value;
-  }
-  const r = await axios.get('/api/build-requests/', { params });
+  const r = await axios.get('/api/build-requests/', { params: buildFilterParams() });
   buildRequests.value = r.data;
   await fetchStats();
   loading.value = false;
@@ -103,27 +150,14 @@ async function fetchUserInfo() {
       <div class="row g-3">
         <div class="col-md-4">
           <div class="form-floating">
-            <input
-              type="text"
-              class="form-control"
-              id="workloadInput"
-              v-model="buildRequestToAdd.target_workload"
-              required
-            />
+            <input type="text" class="form-control" id="workloadInput" v-model="buildRequestToAdd.target_workload" required />
             <label for="workloadInput">Под какие цели</label>
           </div>
         </div>
 
         <div class="col-md-3">
           <div class="form-floating">
-            <input
-              type="number"
-              class="form-control"
-              id="employeeInput"
-              v-model="buildRequestToAdd.employee"
-              min="1"
-              required
-            />
+            <input type="number" class="form-control" id="employeeInput" v-model="buildRequestToAdd.employee" min="1" required />
             <label for="employeeInput">ID сотрудника</label>
           </div>
         </div>
@@ -152,25 +186,23 @@ async function fetchUserInfo() {
 
         <div class="col-12">
           <div class="form-floating">
-            <input
-              type="text"
-              class="form-control"
-              id="commentInput"
-              v-model="buildRequestToAdd.comment"
-            />
+            <input type="text" class="form-control" id="commentInput" v-model="buildRequestToAdd.comment" />
             <label for="commentInput">Комментарий к заявке</label>
           </div>
         </div>
 
         <div class="col-12">
-          <button class="btn btn-primary" type="submit">
-            Добавить
-          </button>
+          <button class="btn btn-primary" type="submit">Добавить</button>
         </div>
       </div>
     </form>
 
-    <h4 class="my-4">Заявки на сборку</h4>
+    <div class="d-flex justify-content-between align-items-center my-4">
+      <h4 class="mb-0">Заявки на сборку</h4>
+      <button class="btn btn-outline-secondary btn-sm" @click="resetFilters">
+        Сбросить фильтры
+      </button>
+    </div>
 
     <div class="row g-2 mb-3">
       <div class="col-md-3">
@@ -199,28 +231,7 @@ async function fetchUserInfo() {
       </div>
     </div>
 
-    <div v-if="userInfo.is_superuser" class="row mb-3">
-      <div class="col-md-4">
-        <div class="form-floating">
-          <select
-            class="form-select"
-            id="userFilterSelect"
-            v-model="selectedUserId"
-            @change="fetchBuildRequests"
-          >
-            <option value="">Все пользователи</option>
-            <option v-for="u in userInfo.users" :key="u.id" :value="u.id">
-              {{ u.username }} (ID: {{ u.id }})
-            </option>
-          </select>
-          <label for="userFilterSelect">Фильтр по пользователю</label>
-        </div>
-      </div>
-    </div>
-
-    <div v-if="loading" class="text-muted">Загрузка данных...</div>
-
-    <table v-else class="table table-hover table-bordered">
+    <table class="table table-hover table-bordered align-middle">
       <thead class="table-light">
         <tr>
           <th>ID</th>
@@ -231,14 +242,53 @@ async function fetchUserInfo() {
           <th>Комментарий</th>
           <th v-if="userInfo.is_superuser">Пользователь</th>
         </tr>
+        <tr>
+          <th style="width: 80px;">
+            <input type="number" class="form-control form-control-sm" placeholder="ID" v-model="filters.id" @input="onFilterInput" />
+          </th>
+          <th>
+            <input type="text" class="form-control form-control-sm" placeholder="Назначение..." v-model="filters.target_workload" @input="onFilterInput" />
+          </th>
+          <th style="width: 110px;">
+            <input type="number" class="form-control form-control-sm" placeholder="ID сотр." v-model="filters.employee" @input="onFilterInput" />
+          </th>
+          <th>
+            <select class="form-select form-select-sm" v-model="filters.request_type" @change="fetchBuildRequests">
+              <option value="">Все</option>
+              <option value="assembly">Сборка</option>
+              <option value="upgrade">Апгрейд</option>
+            </select>
+          </th>
+          <th>
+            <select class="form-select form-select-sm" v-model="filters.status" @change="fetchBuildRequests">
+              <option value="">Все</option>
+              <option value="pending">Ожидает</option>
+              <option value="in_progress">В сборке</option>
+              <option value="completed">Готово</option>
+              <option value="cancelled">Отменено</option>
+            </select>
+          </th>
+          <th>
+            <input type="text" class="form-control form-control-sm" placeholder="Комментарий..." v-model="filters.comment" @input="onFilterInput" />
+          </th>
+          <th v-if="userInfo.is_superuser">
+            <select class="form-select form-select-sm" v-model="selectedUserId" @change="fetchBuildRequests">
+              <option value="">Все</option>
+              <option v-for="u in userInfo.users" :key="u.id" :value="u.id">{{ u.username }}</option>
+            </select>
+          </th>
+        </tr>
       </thead>
       <tbody>
-        <tr v-for="item in buildRequests" :key="item.id">
+        <tr v-if="loading">
+          <td :colspan="userInfo.is_superuser ? 7 : 6" class="text-center text-muted">Загрузка данных...</td>
+        </tr>
+        <tr v-else v-for="item in buildRequests" :key="item.id">
           <td>{{ item.id }}</td>
           <td><strong>{{ item.target_workload }}</strong></td>
           <td>{{ item.employee }}</td>
-          <td>{{ item.request_type }}</td>
-          <td>{{ item.status }}</td>
+          <td>{{ typeLabels[item.request_type] ?? item.request_type }}</td>
+          <td>{{ statusLabels[item.status] ?? item.status }}</td>
           <td>{{ item.comment }}</td>
           <td v-if="userInfo.is_superuser">{{ usersById[item.user] ?? item.user ?? '—' }}</td>
         </tr>
@@ -253,19 +303,13 @@ async function fetchUserInfo() {
     >
       <div>
         <strong>Заявка #{{ item.id }}: {{ item.target_workload }}</strong>
-        <span class="text-muted ms-2">(Статус: {{ item.status }}, Сотрудник ID: {{ item.employee }})</span>
+        <span class="text-muted ms-2"> (Статус: {{ statusLabels[item.status] ?? item.status }}, Сотрудник ID: {{ item.employee }}) </span>
       </div>
 
       <div class="d-flex gap-2">
-        <button
-          class="btn btn-success"
-          data-bs-toggle="modal"
-          data-bs-target="#editBuildRequestModal"
-          @click="onEditClick(item)"
-        >
+        <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#editBuildRequestModal" @click="onEditClick(item)">
           <i class="bi bi-pen-fill"></i>
         </button>
-
         <button class="btn btn-danger" @click="onRemoveClick(item)">
           <i class="bi bi-x"></i>
         </button>
@@ -277,37 +321,19 @@ async function fetchUserInfo() {
         <div class="modal-content">
           <div class="modal-header">
             <h1 class="modal-title fs-5">Редактировать заявку</h1>
-            <button
-              type="button"
-              class="btn-close"
-              data-bs-dismiss="modal"
-              aria-label="Close"
-            ></button>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
           </div>
           <div class="modal-body">
             <div class="row g-3">
               <div class="col-12">
                 <div class="form-floating">
-                  <input
-                    type="text"
-                    class="form-control"
-                    id="editWorkload"
-                    v-model="buildRequestToEdit.target_workload"
-                    required
-                  />
+                  <input type="text" class="form-control" id="editWorkload" v-model="buildRequestToEdit.target_workload" required />
                   <label for="editWorkload">Назначение</label>
                 </div>
               </div>
               <div class="col-12">
                 <div class="form-floating">
-                  <input
-                    type="number"
-                    class="form-control"
-                    id="editEmployee"
-                    v-model="buildRequestToEdit.employee"
-                    min="1"
-                    required
-                  />
+                  <input type="number" class="form-control" id="editEmployee" v-model="buildRequestToEdit.employee" min="1" required />
                   <label for="editEmployee">ID сотрудника</label>
                 </div>
               </div>
@@ -333,33 +359,15 @@ async function fetchUserInfo() {
               </div>
               <div class="col-12">
                 <div class="form-floating">
-                  <input
-                    type="text"
-                    class="form-control"
-                    id="editComment"
-                    v-model="buildRequestToEdit.comment"
-                  />
+                  <input type="text" class="form-control" id="editComment" v-model="buildRequestToEdit.comment" />
                   <label for="editComment">Комментарий</label>
                 </div>
               </div>
             </div>
           </div>
           <div class="modal-footer">
-            <button
-              type="button"
-              class="btn btn-secondary"
-              data-bs-dismiss="modal"
-            >
-              Закрыть
-            </button>
-            <button
-              data-bs-dismiss="modal"
-              type="button"
-              class="btn btn-primary"
-              @click="onUpdateBuildRequest"
-            >
-              Сохранить
-            </button>
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Закрыть</button>
+            <button data-bs-dismiss="modal" type="button" class="btn btn-primary" @click="onUpdateBuildRequest">Сохранить</button>
           </div>
         </div>
       </div>
