@@ -215,6 +215,23 @@ function onPictureClick(url) {
   const modal = Modal.getOrCreateInstance(modalEl);
   modal.show();
 }
+
+async function exportToExcel() {
+  const r = await axios.get('/api/components/export/', {
+    params: buildFilterParams(),
+    responseType: 'blob'
+  });
+
+  const url = window.URL.createObjectURL(new Blob([r.data]));
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', 'components.xlsx');
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.URL.revokeObjectURL(url);
+}
+
 </script>
 
 <template>
@@ -318,9 +335,14 @@ function onPictureClick(url) {
 
     <div class="d-flex justify-content-between align-items-center my-4">
       <h4 class="mb-0">Компоненты на складе</h4>
-      <button class="btn btn-outline-secondary btn-sm" @click="resetFilters">
-        Сбросить фильтры
-      </button>
+      <div class="d-flex gap-2">
+        <button class="btn btn-success btn-sm" @click="exportToExcel">
+          <i class="bi bi-file-earmark-excel me-1"></i>Сохранить в Excel
+        </button>
+        <button class="btn btn-outline-secondary btn-sm" @click="resetFilters">
+          Сбросить фильтры
+        </button>
+      </div>
     </div>
 
     <div class="row g-2 mb-3">

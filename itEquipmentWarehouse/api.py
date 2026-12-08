@@ -10,6 +10,10 @@ from django.utils.decorators import method_decorator
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status, permissions
+from io import BytesIO
+from django.http import HttpResponse
+import openpyxl
+from openpyxl.styles import Font, Alignment
 
 from itEquipmentWarehouse.models import Component, Category, BuildRequest, AssemblyItem, HandoverAct
 from itEquipmentWarehouse.serializers import (
@@ -20,6 +24,34 @@ from itEquipmentWarehouse.serializers import (
     HandoverActSerializer,
 )
 
+
+def build_excel_response(filename, headers, rows):
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Данные"
+
+    ws.append(headers)
+    for cell in ws[1]:
+        cell.font = Font(bold=True)
+        cell.alignment = Alignment(horizontal="center")
+
+    for row in rows:
+        ws.append(row)
+
+    for column_cells in ws.columns:
+        max_length = max(len(str(cell.value or "")) for cell in column_cells)
+        ws.column_dimensions[column_cells[0].column_letter].width = min(max_length + 4, 50)
+
+    buffer = BytesIO()
+    wb.save(buffer)
+    buffer.seek(0)
+
+    response = HttpResponse(
+        buffer.getvalue(),
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
 
 @method_decorator(ensure_csrf_cookie, name='dispatch')
 class UserInfoView(APIView):
@@ -74,6 +106,20 @@ class CategoryViewSet(viewsets.ModelViewSet):
     queryset = Category.objects.all()
     serializer_class = CategorySerializer
 
+    @action(detail=False, methods=["GET"], url_path="export")
+    def export_excel(self, request, *args, **kwargs):
+        qs = self.get_queryset()
+        headers = ["ID", "Название", "Тип"]
+        rows = [
+            [
+                item.id,
+                item.name,
+                "Самостоятельное устройство" if item.is_standalone else "Комплектующее",
+            ]
+            for item in qs
+        ]
+        return build_excel_response("categories.xlsx", headers, rows)
+
     def get_queryset(self):
         qs = super().get_queryset()
 
@@ -120,6 +166,34 @@ class CategoryViewSet(viewsets.ModelViewSet):
 class ComponentViewSet(viewsets.ModelViewSet):
     queryset = Component.objects.select_related('category').all()
     serializer_class = ComponentSerializer
+
+    @action(detail=False, methods=["GET"], url_path="export")
+    def export_excel(self, request, *args, **kwargs):
+        qs = self.get_queryset()
+        headers = [
+            "ID",
+            "Модель",
+            "Серийный номер",
+            "Технические характеристики",
+            "Кол-во на складе",
+            "Статус",
+            "Категория",
+            "Пользователь",
+        ]
+        rows = [
+            [
+                item.id,
+                item.model_name,
+                item.serial_number,
+                item.specifications,
+                item.quantity_stock,
+                item.status,
+                item.category.name if item.category else "",
+                item.user.username if item.user else "",
+            ]
+            for item in qs
+        ]
+        return build_excel_response("components.xlsx", headers, rows)
 
     def get_queryset(self):
         qs = super().get_queryset()
@@ -192,6 +266,31 @@ class BuildRequestViewSet(viewsets.ModelViewSet):
     queryset = BuildRequest.objects.select_related('employee', 'engineer').prefetch_related('items').all()
     serializer_class = BuildRequestSerializer
 
+    @action(detail=False, methods=["GET"], url_path="export")
+    def export_excel(self, request, *args, **kwargs):
+        qs = self.get_queryset()
+        type_map = {"assembly": "Сборка", "upgrade": "Апгрейд"}
+        status_map = {
+            "pending": "Ожидает",
+            "in_progress": "В сборке",
+            "completed": "Готово",
+            "cancelled": "Отменено",
+        }
+        headers = ["ID", "Назначение", "ID сотрудника", "Тип", "Статус", "Комментарий", "Пользователь"]
+        rows = [
+            [
+                item.id,
+                item.target_workload,
+                item.employee_id,
+                type_map.get(item.request_type, item.request_type),
+                status_map.get(item.status, item.status),
+                item.comment,
+                item.user.username if item.user else "",
+            ]
+            for item in qs
+        ]
+        return build_excel_response("build_requests.xlsx", headers, rows)
+
     def get_queryset(self):
         qs = super().get_queryset()
 
@@ -253,6 +352,22 @@ class AssemblyItemViewSet(viewsets.ModelViewSet):
     queryset = AssemblyItem.objects.select_related('request', 'component').all()
     serializer_class = AssemblyItemSerializer
 
+    @action(detail=False, methods=["GET"], url_path="export")
+    def export_excel(self, request, *args, **kwargs):
+        qs = self.get_queryset()
+        headers = ["ID", "Заявка", "Компонент", "Количество", "Пользователь"]
+        rows = [
+            [
+                item.id,
+                f"Заявка #{item.request_id} ({item.request.target_workload})" if item.request else item.request_id,
+                item.component.model_name if item.component else item.component_id,
+                item.quantity,
+                item.user.username if item.user else "",
+            ]
+            for item in qs
+        ]
+        return build_excel_response("assembly_items.xlsx", headers, rows)
+
     def get_queryset(self):
         qs = super().get_queryset()
 
@@ -305,6 +420,24 @@ class AssemblyItemViewSet(viewsets.ModelViewSet):
 class HandoverActViewSet(viewsets.ModelViewSet):
     queryset = HandoverAct.objects.select_related('request', 'receiver_user', 'issuer_user').all()
     serializer_class = HandoverActSerializer
+
+    @action(detail=False, methods=["GET"], url_path="export")
+    def export_excel(self, request, *args, **kwargs):
+        qs = self.get_queryset()
+        headers = ["ID", "Инв. номер", "Кабинет", "Заявка", "ID получателя", "ID инженера", "Пользователь"]
+        rows = [
+            [
+                item.id,
+                item.inventory_tag,
+                item.workplace_location,
+                f"Заявка #{item.request_id}" if item.request_id else "",
+                item.receiver_user_id,
+                item.issuer_user_id,
+                item.user.username if item.user else "",
+            ]
+            for item in qs
+        ]
+        return build_excel_response("handover_acts.xlsx", headers, rows)
 
     def get_queryset(self):
         qs = super().get_queryset()

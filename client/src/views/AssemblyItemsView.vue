@@ -143,6 +143,22 @@ async function fetchUserInfo() {
   const r = await axios.get('/api/user-info/');
   userInfo.value = r.data;
 }
+
+async function exportToExcel() {
+  const r = await axios.get('/api/assembly-items/export/', {
+    params: buildFilterParams(),
+    responseType: 'blob'
+  });
+
+  const url = window.URL.createObjectURL(new Blob([r.data]));
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', 'assembly-items.xlsx');
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.URL.revokeObjectURL(url);
+}
 </script>
 
 <template>
@@ -184,10 +200,15 @@ async function fetchUserInfo() {
     </form>
 
     <div class="d-flex justify-content-between align-items-center my-4">
-      <h4 class="mb-0">Детали сборок</h4>
-      <button class="btn btn-outline-secondary btn-sm" @click="resetFilters">
-        Сбросить фильтры
-      </button>
+      <h4 class="mb-0">Компоненты на складе</h4>
+      <div class="d-flex gap-2">
+        <button class="btn btn-success btn-sm" @click="exportToExcel">
+          <i class="bi bi-file-earmark-excel me-1"></i>Сохранить в Excel
+        </button>
+        <button class="btn btn-outline-secondary btn-sm" @click="resetFilters">
+          Сбросить фильтры
+        </button>
+      </div>
     </div>
 
     <div class="row g-2 mb-3">
