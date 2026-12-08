@@ -1,8 +1,20 @@
 from django.db import models
 from django.contrib.auth.models import User
+import pyotp
 
 
 # Create your models here.
+class UserProfile(models.Model):
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="userprofile")
+    otp_key = models.CharField("Секретный ключ 2FA", max_length=64, default=pyotp.random_base32)
+
+    class Meta:
+        verbose_name = "Профиль пользователя"
+        verbose_name_plural = "Профили пользователей"
+
+    def __str__(self):
+        return f"Профиль {self.user.username}"
+
 class Category(models.Model):
     name = models.TextField("Название категории")
     is_standalone = models.BooleanField("Самостоятельное устройство", default=False)

@@ -4,3 +4,4 @@ pytest-django==4.14
 model-bakery
 Faker==40.63.0
 openpyxl==3.1.5
+pyotp==2.12.4

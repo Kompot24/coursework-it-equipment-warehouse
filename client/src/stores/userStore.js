@@ -11,11 +11,32 @@ export const useUserStore = defineStore('user', () => {
   const users = ref([]);
   const isLoaded = ref(false);
 
+  const otpGood = ref(false);
+  const otpKey = ref('');
+
   function syncCsrfToken() {
     const token = Cookies.get('csrftoken');
     if (token) {
       axios.defaults.headers.common['X-CSRFToken'] = token;
     }
+  }
+
+  async function fetchOtpStatus() {
+    if (!isAuthenticated.value) {
+      otpGood.value = false;
+      otpKey.value = '';
+      return;
+    }
+    const r = await axios.get('/api/user-profile/otp-status/');
+    otpGood.value = r.data.otp_good;
+    otpKey.value = r.data.otp_key;
+  }
+
+  async function verifyOtp(code) {
+    syncCsrfToken();
+    const r = await axios.post('/api/user-profile/otp-login/', { key: code });
+    otpGood.value = r.data.success;
+    return r.data.success;
   }
 
   async function fetchUserInfo() {
@@ -28,6 +49,10 @@ export const useUserStore = defineStore('user', () => {
     users.value = r.data.users || [];
     isLoaded.value = true;
     syncCsrfToken();
+
+    if (isAuthenticated.value) {
+      await fetchOtpStatus();
+    }
   }
 
   async function login(loginUsername, password) {
@@ -47,8 +72,21 @@ export const useUserStore = defineStore('user', () => {
     username.value = '';
     userId.value = null;
     users.value = [];
+    otpGood.value = false;
+    otpKey.value = '';
     syncCsrfToken();
   }
+
+  axios.interceptors.response.use(
+    response => response,
+    error => {
+      if (error.response?.status === 403 && isAuthenticated.value) {
+        otpGood.value = false;
+        alert(error.response.data?.detail || 'Для редактирования необходимо подтвердить 2FA.');
+      }
+      return Promise.reject(error);
+    }
+  );
 
   return {
     isAuthenticated,
@@ -57,7 +95,11 @@ export const useUserStore = defineStore('user', () => {
     userId,
     users,
     isLoaded,
+    otpGood,
+    otpKey,
     fetchUserInfo,
+    fetchOtpStatus,
+    verifyOtp,
     login,
     logout
   };

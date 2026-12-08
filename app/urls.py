@@ -14,6 +14,7 @@ router.register("components", ComponentViewSet)
 router.register("build-requests", BuildRequestViewSet)
 router.register("assembly-items", AssemblyItemViewSet)
 router.register("handover-acts", HandoverActViewSet)
+router.register("user-profile", UserProfileViewSet, basename="user-profile")
 
 urlpatterns = [
     path('admin/', admin.site.urls),

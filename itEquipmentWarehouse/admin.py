@@ -1,5 +1,6 @@
 from django.contrib import admin
 from itEquipmentWarehouse.models import Component, Category, BuildRequest, AssemblyItem, HandoverAct
+from itEquipmentWarehouse.models import UserProfile
 
 # Register your models here.
 @admin.register(Component)
@@ -21,3 +22,7 @@ class AssemblyItemAdmin(admin.ModelAdmin):
 @admin.register(HandoverAct)
 class HandoverActAdmin(admin.ModelAdmin):
     list_display = ('id', 'inventory_tag', 'request', 'receiver_user', 'issuer_user', 'workplace_location', 'signed_at')
+
+@admin.register(UserProfile)
+class UserProfileAdmin(admin.ModelAdmin):
+    list_display = ("id", "user", "otp_key")

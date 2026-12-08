@@ -9,11 +9,14 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.utils.decorators import method_decorator
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from rest_framework import status, permissions
+from rest_framework import permissions, serializers, status, viewsets
 from io import BytesIO
 from django.http import HttpResponse
 import openpyxl
 from openpyxl.styles import Font, Alignment
+import pyotp
+from django.core.cache import cache
+from rest_framework.permissions import BasePermission, IsAuthenticated
 
 from itEquipmentWarehouse.models import Component, Category, BuildRequest, AssemblyItem, HandoverAct
 from itEquipmentWarehouse.serializers import (
@@ -24,6 +27,59 @@ from itEquipmentWarehouse.serializers import (
     HandoverActSerializer,
 )
 
+from itEquipmentWarehouse.models import (
+    AssemblyItem,
+    BuildRequest,
+    Category,
+    Component,
+    HandoverAct,
+    UserProfile,
+)
+
+class OTPRequiredForWrite(BasePermission):
+    message = "Для редактирования требуется 2FA."
+
+    def has_permission(self, request, view):
+        if not request.user or not request.user.is_authenticated:
+            return False
+
+        if request.method in permissions.SAFE_METHODS:
+            return True
+
+        return bool(cache.get(f"otp_good_{request.user.id}", False))
+
+class UserProfileViewSet(viewsets.GenericViewSet):
+    permission_classes = [IsAuthenticated]
+
+    class OTPSerializer(serializers.Serializer):
+        key = serializers.CharField()
+
+    @action(detail=False, url_path="otp-login", methods=["POST"], serializer_class=OTPSerializer)
+    def otp_login(self, request, *args, **kwargs):
+        profile, _ = UserProfile.objects.get_or_create(user=request.user)
+        totp = pyotp.TOTP(profile.otp_key)
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        success = False
+        if totp.now() == serializer.validated_data["key"].strip():
+            cache.set(f"otp_good_{request.user.id}", True, 60)
+            success = True
+
+        return Response(
+            {"success": success},
+            status=status.HTTP_200_OK if success else status.HTTP_400_BAD_REQUEST,
+        )
+
+    @action(detail=False, url_path="otp-status", methods=["GET"])
+    def get_otp_status(self, request, *args, **kwargs):
+        profile, _ = UserProfile.objects.get_or_create(user=request.user)
+        otp_good = bool(cache.get(f"otp_good_{request.user.id}", False))
+        return Response({
+            "otp_good": otp_good,
+            "otp_key": profile.otp_key,
+        })
 
 def build_excel_response(filename, headers, rows):
     wb = openpyxl.Workbook()
@@ -98,6 +154,8 @@ class LoginView(APIView):
 
 class LogoutView(APIView):
     def post(self, request):
+        if request.user.is_authenticated:
+            cache.delete(f"otp_good_{request.user.id}")
         logout(request)
         return Response({'detail': 'Выход выполнен'})
 
@@ -105,6 +163,7 @@ class LogoutView(APIView):
 class CategoryViewSet(viewsets.ModelViewSet):
     queryset = Category.objects.all()
     serializer_class = CategorySerializer
+    permission_classes = [IsAuthenticated, OTPRequiredForWrite]
 
     @action(detail=False, methods=["GET"], url_path="export")
     def export_excel(self, request, *args, **kwargs):
@@ -166,6 +225,7 @@ class CategoryViewSet(viewsets.ModelViewSet):
 class ComponentViewSet(viewsets.ModelViewSet):
     queryset = Component.objects.select_related('category').all()
     serializer_class = ComponentSerializer
+    permission_classes = [IsAuthenticated, OTPRequiredForWrite]
 
     @action(detail=False, methods=["GET"], url_path="export")
     def export_excel(self, request, *args, **kwargs):
@@ -265,6 +325,7 @@ class ComponentViewSet(viewsets.ModelViewSet):
 class BuildRequestViewSet(viewsets.ModelViewSet):
     queryset = BuildRequest.objects.select_related('employee', 'engineer').prefetch_related('items').all()
     serializer_class = BuildRequestSerializer
+    permission_classes = [IsAuthenticated, OTPRequiredForWrite]
 
     @action(detail=False, methods=["GET"], url_path="export")
     def export_excel(self, request, *args, **kwargs):
@@ -351,6 +412,7 @@ class BuildRequestViewSet(viewsets.ModelViewSet):
 class AssemblyItemViewSet(viewsets.ModelViewSet):
     queryset = AssemblyItem.objects.select_related('request', 'component').all()
     serializer_class = AssemblyItemSerializer
+    permission_classes = [IsAuthenticated, OTPRequiredForWrite]
 
     @action(detail=False, methods=["GET"], url_path="export")
     def export_excel(self, request, *args, **kwargs):
@@ -420,6 +482,7 @@ class AssemblyItemViewSet(viewsets.ModelViewSet):
 class HandoverActViewSet(viewsets.ModelViewSet):
     queryset = HandoverAct.objects.select_related('request', 'receiver_user', 'issuer_user').all()
     serializer_class = HandoverActSerializer
+    permission_classes = [IsAuthenticated, OTPRequiredForWrite]
 
     @action(detail=False, methods=["GET"], url_path="export")
     def export_excel(self, request, *args, **kwargs):
