@@ -3,18 +3,6 @@ import { computed, onBeforeMount, ref } from 'vue';
 import axios from 'axios';
 import Cookies from 'js-cookie';
 
-const typeLabels = {
-  assembly: 'Сборка',
-  upgrade: 'Апгрейд'
-};
-
-const statusLabels = {
-  pending: 'Ожидает',
-  in_progress: 'В сборке',
-  completed: 'Готово',
-  cancelled: 'Отменено'
-};
-
 const buildRequests = ref([]);
 const buildRequestToAdd = ref({
   employee: 1,
@@ -27,7 +15,6 @@ const buildRequestToAdd = ref({
 const buildRequestToEdit = ref({});
 const loading = ref(false);
 
-const selectedUserId = ref('');
 const userInfo = ref({
   is_authenticated: false,
   is_superuser: false,
@@ -40,8 +27,21 @@ const filters = ref({
   employee: '',
   request_type: '',
   status: '',
-  comment: ''
+  comment: '',
+  user: ''
 });
+
+const typeLabels = {
+  assembly: 'Сборка',
+  upgrade: 'Апгрейд'
+};
+
+const statusLabels = {
+  pending: 'Ожидает',
+  in_progress: 'В сборке',
+  completed: 'Готово',
+  cancelled: 'Отменено'
+};
 
 let filterTimer = null;
 function onFilterInput() {
@@ -52,30 +52,22 @@ function onFilterInput() {
 }
 
 function resetFilters() {
-  selectedUserId.value = '';
   filters.value = {
     id: '',
     target_workload: '',
     employee: '',
     request_type: '',
     status: '',
-    comment: ''
+    comment: '',
+    user: ''
   };
   fetchBuildRequests();
 }
 
-function buildFilterParams() {
-  const params = {};
-  if (selectedUserId.value) {
-    params.user = selectedUserId.value;
-  }
-  for (const [key, val] of Object.entries(filters.value)) {
-    if (val !== '' && val !== null) {
-      params[key] = val;
-    }
-  }
-  return params;
-}
+const exportUrl = computed(() => {
+  const params = new URLSearchParams(filters.value);
+  return `/api/build-requests/export/?${params.toString()}`;
+});
 
 const usersById = computed(() =>
   Object.fromEntries((userInfo.value.users || []).map(u => [u.id, u.username]))
@@ -89,13 +81,13 @@ const stats = ref({
 });
 
 async function fetchStats() {
-  const r = await axios.get('/api/build-requests/stats/', { params: buildFilterParams() });
+  const r = await axios.get('/api/build-requests/stats/', { params: filters.value });
   stats.value = r.data;
 }
 
 async function fetchBuildRequests() {
   loading.value = true;
-  const r = await axios.get('/api/build-requests/', { params: buildFilterParams() });
+  const r = await axios.get('/api/build-requests/', { params: filters.value });
   buildRequests.value = r.data;
   await fetchStats();
   loading.value = false;
@@ -140,22 +132,6 @@ async function onUpdateBuildRequest() {
 async function fetchUserInfo() {
   const r = await axios.get('/api/user-info/');
   userInfo.value = r.data;
-}
-
-async function exportToExcel() {
-  const r = await axios.get('/api/build-requests/export/', {
-    params: buildFilterParams(),
-    responseType: 'blob'
-  });
-
-  const url = window.URL.createObjectURL(new Blob([r.data]));
-  const link = document.createElement('a');
-  link.href = url;
-  link.setAttribute('download', 'build-requests.xlsx');
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.URL.revokeObjectURL(url);
 }
 </script>
 
@@ -214,11 +190,11 @@ async function exportToExcel() {
     </form>
 
     <div class="d-flex justify-content-between align-items-center my-4">
-      <h4 class="mb-0">Компоненты на складе</h4>
+      <h4 class="mb-0">Заявки на сборку</h4>
       <div class="d-flex gap-2">
-        <button class="btn btn-success btn-sm" @click="exportToExcel">
+        <a :href="exportUrl" class="btn btn-success btn-sm">
           <i class="bi bi-file-earmark-excel me-1"></i>Сохранить в Excel
-        </button>
+        </a>
         <button class="btn btn-outline-secondary btn-sm" @click="resetFilters">
           Сбросить фильтры
         </button>
@@ -293,7 +269,7 @@ async function exportToExcel() {
             <input type="text" class="form-control form-control-sm" placeholder="Комментарий..." v-model="filters.comment" @input="onFilterInput" />
           </th>
           <th v-if="userInfo.is_superuser">
-            <select class="form-select form-select-sm" v-model="selectedUserId" @change="fetchBuildRequests">
+            <select class="form-select form-select-sm" v-model="filters.user" @change="fetchBuildRequests">
               <option value="">Все</option>
               <option v-for="u in userInfo.users" :key="u.id" :value="u.id">{{ u.username }}</option>
             </select>
@@ -324,7 +300,9 @@ async function exportToExcel() {
     >
       <div>
         <strong>Заявка #{{ item.id }}: {{ item.target_workload }}</strong>
-        <span class="text-muted ms-2"> (Статус: {{ statusLabels[item.status] ?? item.status }}, Сотрудник ID: {{ item.employee }}) </span>
+        <span class="text-muted ms-2">
+          (Статус: {{ statusLabels[item.status] ?? item.status }}, Сотрудник ID: {{ item.employee }})
+        </span>
       </div>
 
       <div class="d-flex gap-2">

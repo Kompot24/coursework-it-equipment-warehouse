@@ -1,5 +1,5 @@
 <script setup>
-import { onBeforeMount, ref } from 'vue';
+import { computed, onBeforeMount, ref } from 'vue';
 import axios from 'axios';
 import Cookies from 'js-cookie';
 import { Modal } from 'bootstrap';
@@ -43,15 +43,10 @@ function resetFilters() {
   fetchCategories();
 }
 
-function buildFilterParams() {
-  const params = {};
-  for (const [key, val] of Object.entries(filters.value)) {
-    if (val !== '' && val !== null) {
-      params[key] = val;
-    }
-  }
-  return params;
-}
+const exportUrl = computed(() => {
+  const params = new URLSearchParams(filters.value);
+  return `/api/categories/export/?${params.toString()}`;
+});
 
 const stats = ref({
   count: 0,
@@ -61,13 +56,13 @@ const stats = ref({
 });
 
 async function fetchStats() {
-  const r = await axios.get('/api/categories/stats/', { params: buildFilterParams() });
+  const r = await axios.get('/api/categories/stats/', { params: filters.value });
   stats.value = r.data;
 }
 
 async function fetchCategories() {
   loading.value = true;
-  const r = await axios.get('/api/categories/', { params: buildFilterParams() });
+  const r = await axios.get('/api/categories/', { params: filters.value });
   categories.value = r.data;
   await fetchStats();
   loading.value = false;
@@ -79,11 +74,26 @@ onBeforeMount(async () => {
 });
 
 async function onCategoryAdd() {
-  await axios.post('/api/categories/', categoryToAdd.value);
+  const formData = new FormData();
+  formData.append('name', categoryToAdd.value.name);
+  formData.append('is_standalone', categoryToAdd.value.is_standalone);
+  if (categoryPictureRef.value?.files?.[0]) {
+    formData.append('picture', categoryPictureRef.value.files[0]);
+  }
+
+  await axios.post('/api/categories/', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' }
+  });
+
   categoryToAdd.value = {
     name: '',
     is_standalone: false
   };
+  if (categoryPictureRef.value) {
+    categoryPictureRef.value.value = '';
+  }
+  categoryAddPictureUrl.value = '';
+
   await fetchCategories();
 }
 
@@ -98,7 +108,6 @@ function onEditClick(category) {
 
 async function onUpdateCategory() {
   const formData = new FormData();
-
   formData.append('name', categoryToEdit.value.name);
   formData.append('is_standalone', categoryToEdit.value.is_standalone);
   if (categoryEditPictureRef.value?.files?.[0]) {
@@ -106,9 +115,7 @@ async function onUpdateCategory() {
   }
 
   await axios.patch(`/api/categories/${categoryToEdit.value.id}/`, formData, {
-    headers: {
-      'Content-Type': 'multipart/form-data'
-    }
+    headers: { 'Content-Type': 'multipart/form-data' }
   });
 
   if (categoryEditPictureRef.value) {
@@ -127,24 +134,7 @@ function onPictureClick(url) {
   const fullUrl = url.startsWith('http') ? url : `http://localhost:8000${url}`;
   previewPictureUrl.value = fullUrl;
   const modalEl = document.getElementById('picturePreviewModal');
-  const modal = Modal.getOrCreateInstance(modalEl);
-  modal.show();
-}
-
-async function exportToExcel() {
-  const r = await axios.get('/api/categories/export/', {
-    params: buildFilterParams(),
-    responseType: 'blob'
-  });
-
-  const url = window.URL.createObjectURL(new Blob([r.data]));
-  const link = document.createElement('a');
-  link.href = url;
-  link.setAttribute('download', 'categories.xlsx');
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.URL.revokeObjectURL(url);
+  Modal.getOrCreateInstance(modalEl).show();
 }
 </script>
 
@@ -166,8 +156,13 @@ async function exportToExcel() {
             <label class="form-check-label" for="checkStandaloneAdd">Самостоятельное устройство</label>
           </div>
         </div>
+
         <div class="col-auto">
-          <input class="form-control" type="file" ref="categoryPictureRef" @change="categoryAddPictureChange" />
+          <input class="form-control" type="file" accept="image/*" ref="categoryPictureRef" @change="categoryAddPictureChange" />
+        </div>
+
+        <div class="col-auto" v-if="categoryAddPictureUrl">
+          <img :src="categoryAddPictureUrl" style="max-height: 60px;" class="rounded border" alt="Превью" />
         </div>
 
         <div class="col-12">
@@ -177,11 +172,11 @@ async function exportToExcel() {
     </form>
 
     <div class="d-flex justify-content-between align-items-center my-4">
-      <h4 class="mb-0">Компоненты на складе</h4>
+      <h4 class="mb-0">Категории на складе</h4>
       <div class="d-flex gap-2">
-        <button class="btn btn-success btn-sm" @click="exportToExcel">
+        <a :href="exportUrl" class="btn btn-success btn-sm">
           <i class="bi bi-file-earmark-excel me-1"></i>Сохранить в Excel
-        </button>
+        </a>
         <button class="btn btn-outline-secondary btn-sm" @click="resetFilters">
           Сбросить фильтры
         </button>
@@ -306,7 +301,7 @@ async function exportToExcel() {
               </div>
               <div class="col-12">
                 <label class="form-label">Заменить изображение</label>
-                <input class="form-control" type="file" ref="categoryEditPictureRef" />
+                <input class="form-control" type="file" accept="image/*" ref="categoryEditPictureRef" />
               </div>
             </div>
           </div>

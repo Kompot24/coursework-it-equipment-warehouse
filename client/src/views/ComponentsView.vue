@@ -28,7 +28,6 @@ const userInfo = ref({
   is_superuser: false,
   users: []
 });
-const selectedUserId = ref('');
 
 const filters = ref({
   id: '',
@@ -38,7 +37,8 @@ const filters = ref({
   quantity_stock: '',
   status: '',
   category: '',
-  has_picture: ''
+  has_picture: '',
+  user: ''
 });
 
 let filterTimer = null;
@@ -50,7 +50,6 @@ function onFilterInput() {
 }
 
 function resetFilters() {
-  selectedUserId.value = '';
   filters.value = {
     id: '',
     model_name: '',
@@ -64,18 +63,10 @@ function resetFilters() {
   fetchComponents();
 }
 
-function buildFilterParams() {
-  const params = {};
-  if (selectedUserId.value) {
-    params.user = selectedUserId.value;
-  }
-  for (const [key, val] of Object.entries(filters.value)) {
-    if (val !== '' && val !== null) {
-      params[key] = val;
-    }
-  }
-  return params;
-}
+const exportUrl = computed(() => {
+  const params = new URLSearchParams(filters.value);
+  return `/api/components/export/?${params.toString()}`;
+});
 
 const categoriesById = computed(() =>
   Object.fromEntries(categories.value.map(c => [c.id, c.name]))
@@ -93,13 +84,13 @@ const stats = ref({
 });
 
 async function fetchStats() {
-  const r = await axios.get('/api/components/stats/', { params: buildFilterParams() });
+  const r = await axios.get('/api/components/stats/', { params: filters.value });
   stats.value = r.data;
 }
 
 async function fetchComponents() {
   loading.value = true;
-  const r = await axios.get('/api/components/', { params: buildFilterParams() });
+  const r = await axios.get('/api/components/', { params: filters.value });
   components.value = r.data;
   await fetchStats();
   loading.value = false;
@@ -215,23 +206,6 @@ function onPictureClick(url) {
   const modal = Modal.getOrCreateInstance(modalEl);
   modal.show();
 }
-
-async function exportToExcel() {
-  const r = await axios.get('/api/components/export/', {
-    params: buildFilterParams(),
-    responseType: 'blob'
-  });
-
-  const url = window.URL.createObjectURL(new Blob([r.data]));
-  const link = document.createElement('a');
-  link.href = url;
-  link.setAttribute('download', 'components.xlsx');
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.URL.revokeObjectURL(url);
-}
-
 </script>
 
 <template>
@@ -336,9 +310,9 @@ async function exportToExcel() {
     <div class="d-flex justify-content-between align-items-center my-4">
       <h4 class="mb-0">Компоненты на складе</h4>
       <div class="d-flex gap-2">
-        <button class="btn btn-success btn-sm" @click="exportToExcel">
+        <a :href="exportUrl" class="btn btn-success btn-sm">
           <i class="bi bi-file-earmark-excel me-1"></i>Сохранить в Excel
-        </button>
+        </a>
         <button class="btn btn-outline-secondary btn-sm" @click="resetFilters">
           Сбросить фильтры
         </button>
@@ -422,7 +396,7 @@ async function exportToExcel() {
             </select>
           </th>
           <th v-if="userInfo.is_superuser">
-            <select class="form-select form-select-sm" v-model="selectedUserId" @change="fetchComponents">
+            <select class="form-select form-select-sm" v-model="filters.user" @change="fetchComponents">
               <option value="">Все</option>
               <option v-for="u in userInfo.users" :key="u.id" :value="u.id">{{ u.username }}</option>
             </select>
@@ -525,7 +499,7 @@ async function exportToExcel() {
                 </div>
               </div>
               <div class="col-12">
-              <div class="form-floating">
+                <div class="form-floating">
                   <select class="form-select" id="editStatus" v-model="componentToEdit.status" required>
                     <option value="В наличии">В наличии</option>
                     <option value="Нет в наличии">Нет в наличии</option>

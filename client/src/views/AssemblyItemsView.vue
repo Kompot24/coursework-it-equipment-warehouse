@@ -15,7 +15,6 @@ const buildRequests = ref([]);
 const assemblyItemToEdit = ref({});
 const loading = ref(false);
 
-const selectedUserId = ref('');
 const userInfo = ref({
   is_authenticated: false,
   is_superuser: false,
@@ -26,7 +25,8 @@ const filters = ref({
   id: '',
   request: '',
   component: '',
-  quantity: ''
+  quantity: '',
+  user: ''
 });
 
 let filterTimer = null;
@@ -38,28 +38,20 @@ function onFilterInput() {
 }
 
 function resetFilters() {
-  selectedUserId.value = '';
   filters.value = {
     id: '',
     request: '',
     component: '',
-    quantity: ''
+    quantity: '',
+    user: ''
   };
   fetchAssemblyItems();
 }
 
-function buildFilterParams() {
-  const params = {};
-  if (selectedUserId.value) {
-    params.user = selectedUserId.value;
-  }
-  for (const [key, val] of Object.entries(filters.value)) {
-    if (val !== '' && val !== null) {
-      params[key] = val;
-    }
-  }
-  return params;
-}
+const exportUrl = computed(() => {
+  const params = new URLSearchParams(filters.value);
+  return `/api/assembly-items/export/?${params.toString()}`;
+});
 
 const usersById = computed(() =>
   Object.fromEntries((userInfo.value.users || []).map(u => [u.id, u.username]))
@@ -73,13 +65,13 @@ const stats = ref({
 });
 
 async function fetchStats() {
-  const r = await axios.get('/api/assembly-items/stats/', { params: buildFilterParams() });
+  const r = await axios.get('/api/assembly-items/stats/', { params: filters.value });
   stats.value = r.data;
 }
 
 async function fetchAssemblyItems() {
   loading.value = true;
-  const r = await axios.get('/api/assembly-items/', { params: buildFilterParams() });
+  const r = await axios.get('/api/assembly-items/', { params: filters.value });
   assemblyItems.value = r.data;
   await fetchStats();
   loading.value = false;
@@ -143,22 +135,6 @@ async function fetchUserInfo() {
   const r = await axios.get('/api/user-info/');
   userInfo.value = r.data;
 }
-
-async function exportToExcel() {
-  const r = await axios.get('/api/assembly-items/export/', {
-    params: buildFilterParams(),
-    responseType: 'blob'
-  });
-
-  const url = window.URL.createObjectURL(new Blob([r.data]));
-  const link = document.createElement('a');
-  link.href = url;
-  link.setAttribute('download', 'assembly-items.xlsx');
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.URL.revokeObjectURL(url);
-}
 </script>
 
 <template>
@@ -200,11 +176,11 @@ async function exportToExcel() {
     </form>
 
     <div class="d-flex justify-content-between align-items-center my-4">
-      <h4 class="mb-0">Компоненты на складе</h4>
+      <h4 class="mb-0">Детали сборок</h4>
       <div class="d-flex gap-2">
-        <button class="btn btn-success btn-sm" @click="exportToExcel">
+        <a :href="exportUrl" class="btn btn-success btn-sm">
           <i class="bi bi-file-earmark-excel me-1"></i>Сохранить в Excel
-        </button>
+        </a>
         <button class="btn btn-outline-secondary btn-sm" @click="resetFilters">
           Сбросить фильтры
         </button>
@@ -269,7 +245,7 @@ async function exportToExcel() {
             <input type="number" class="form-control form-control-sm" placeholder="Кол-во" v-model="filters.quantity" @input="onFilterInput" />
           </th>
           <th v-if="userInfo.is_superuser">
-            <select class="form-select form-select-sm" v-model="selectedUserId" @change="fetchAssemblyItems">
+            <select class="form-select form-select-sm" v-model="filters.user" @change="fetchAssemblyItems">
               <option value="">Все</option>
               <option v-for="u in userInfo.users" :key="u.id" :value="u.id">{{ u.username }}</option>
             </select>
