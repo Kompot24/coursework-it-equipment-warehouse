@@ -1,31 +1,22 @@
-from rest_framework import serializers, viewsets
-from rest_framework.decorators import action
-from rest_framework.response import Response
+import datetime
+from io import BytesIO
 
-from django.db.models import Avg, Count, Max, Min, Q
+import openpyxl
+from openpyxl.styles import Alignment, Font
+import pyotp
+
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.models import User
-from django.views.decorators.csrf import ensure_csrf_cookie
+from django.db.models import Avg, Count, Max, Min, Q
+from django.http import FileResponse
 from django.utils.decorators import method_decorator
-from rest_framework.views import APIView
-from rest_framework.response import Response
-from rest_framework import permissions, serializers, status, viewsets
-from io import BytesIO
-from django.http import HttpResponse
-import openpyxl
-from openpyxl.styles import Font, Alignment
-import pyotp
-from django.core.cache import cache
-from rest_framework.permissions import BasePermission, IsAuthenticated
+from django.views.decorators.csrf import ensure_csrf_cookie
 
-from itEquipmentWarehouse.models import Component, Category, BuildRequest, AssemblyItem, HandoverAct
-from itEquipmentWarehouse.serializers import (
-    ComponentSerializer,
-    CategorySerializer,
-    BuildRequestSerializer,
-    AssemblyItemSerializer,
-    HandoverActSerializer,
-)
+from rest_framework import permissions, serializers, status, viewsets
+from rest_framework.decorators import action
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from itEquipmentWarehouse.models import (
     AssemblyItem,
@@ -35,18 +26,15 @@ from itEquipmentWarehouse.models import (
     HandoverAct,
     UserProfile,
 )
+from itEquipmentWarehouse.permission import OTPRequiredForWrite
+from itEquipmentWarehouse.serializers import (
+    AssemblyItemSerializer,
+    BuildRequestSerializer,
+    CategorySerializer,
+    ComponentSerializer,
+    HandoverActSerializer,
+)
 
-class OTPRequiredForWrite(BasePermission):
-    message = "Для редактирования требуется 2FA."
-
-    def has_permission(self, request, view):
-        if not request.user or not request.user.is_authenticated:
-            return False
-
-        if request.method in permissions.SAFE_METHODS:
-            return True
-
-        return bool(cache.get(f"otp_good_{request.user.id}", False))
 
 class UserProfileViewSet(viewsets.GenericViewSet):
     permission_classes = [IsAuthenticated]
@@ -62,24 +50,27 @@ class UserProfileViewSet(viewsets.GenericViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        success = False
-        if totp.now() == serializer.validated_data["key"].strip():
-            cache.set(f"otp_good_{request.user.id}", True, 60)
-            success = True
+        if totp.verify(serializer.validated_data["key"].strip()):
+            request.session["totp_activated"] = True
+            request.session["totp_timeout"] = datetime.datetime.now().timestamp() + 60
+            return Response({"success": True}, status=status.HTTP_200_OK)
 
-        return Response(
-            {"success": success},
-            status=status.HTTP_200_OK if success else status.HTTP_400_BAD_REQUEST,
-        )
+        request.session["totp_activated"] = False
+        return Response({"success": False}, status=status.HTTP_400_BAD_REQUEST)
 
     @action(detail=False, url_path="otp-status", methods=["GET"])
     def get_otp_status(self, request, *args, **kwargs):
         profile, _ = UserProfile.objects.get_or_create(user=request.user)
-        otp_good = bool(cache.get(f"otp_good_{request.user.id}", False))
+        totp_timeout = request.session.get("totp_timeout", 0)
+        otp_good = bool(
+            request.session.get("totp_activated", False)
+            and totp_timeout > datetime.datetime.now().timestamp()
+        )
         return Response({
             "otp_good": otp_good,
             "otp_key": profile.otp_key,
         })
+
 
 def build_excel_response(filename, headers, rows):
     wb = openpyxl.Workbook()
@@ -102,12 +93,12 @@ def build_excel_response(filename, headers, rows):
     wb.save(buffer)
     buffer.seek(0)
 
-    response = HttpResponse(
-        buffer.getvalue(),
-        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    return FileResponse(
+        buffer,
+        as_attachment=True,
+        filename=filename,
     )
-    response["Content-Disposition"] = f'attachment; filename="{filename}"'
-    return response
+
 
 @method_decorator(ensure_csrf_cookie, name='dispatch')
 class UserInfoView(APIView):
@@ -154,8 +145,8 @@ class LoginView(APIView):
 
 class LogoutView(APIView):
     def post(self, request):
-        if request.user.is_authenticated:
-            cache.delete(f"otp_good_{request.user.id}")
+        request.session.pop("totp_activated", None)
+        request.session.pop("totp_timeout", None)
         logout(request)
         return Response({'detail': 'Выход выполнен'})
 
@@ -223,7 +214,7 @@ class CategoryViewSet(viewsets.ModelViewSet):
 
 
 class ComponentViewSet(viewsets.ModelViewSet):
-    queryset = Component.objects.select_related('category').all()
+    queryset = Component.objects.select_related('category', 'user').all()
     serializer_class = ComponentSerializer
     permission_classes = [IsAuthenticated, OTPRequiredForWrite]
 
@@ -323,7 +314,7 @@ class ComponentViewSet(viewsets.ModelViewSet):
 
 
 class BuildRequestViewSet(viewsets.ModelViewSet):
-    queryset = BuildRequest.objects.select_related('employee', 'engineer').prefetch_related('items').all()
+    queryset = BuildRequest.objects.select_related('employee', 'engineer', 'user').prefetch_related('items').all()
     serializer_class = BuildRequestSerializer
     permission_classes = [IsAuthenticated, OTPRequiredForWrite]
 
@@ -410,7 +401,7 @@ class BuildRequestViewSet(viewsets.ModelViewSet):
 
 
 class AssemblyItemViewSet(viewsets.ModelViewSet):
-    queryset = AssemblyItem.objects.select_related('request', 'component').all()
+    queryset = AssemblyItem.objects.select_related('request', 'component', 'user').all()
     serializer_class = AssemblyItemSerializer
     permission_classes = [IsAuthenticated, OTPRequiredForWrite]
 
@@ -480,7 +471,7 @@ class AssemblyItemViewSet(viewsets.ModelViewSet):
 
 
 class HandoverActViewSet(viewsets.ModelViewSet):
-    queryset = HandoverAct.objects.select_related('request', 'receiver_user', 'issuer_user').all()
+    queryset = HandoverAct.objects.select_related('request', 'receiver_user', 'issuer_user', 'user').all()
     serializer_class = HandoverActSerializer
     permission_classes = [IsAuthenticated, OTPRequiredForWrite]
 

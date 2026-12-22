@@ -1,9 +1,16 @@
 <script setup>
-import { computed, onBeforeMount, ref } from 'vue';
+import { computed, onBeforeMount, ref, watch } from 'vue';
 import axios from 'axios';
 import Cookies from 'js-cookie';
+import { storeToRefs } from 'pinia';
+import { useUserStore } from '@/stores/userStore';
+
+const userStore = useUserStore();
+const { isSuperuser, users } = storeToRefs(userStore);
 
 const buildRequests = ref([]);
+const loading = ref(false);
+
 const buildRequestToAdd = ref({
   employee: 1,
   target_workload: '',
@@ -11,15 +18,7 @@ const buildRequestToAdd = ref({
   status: 'pending',
   comment: ''
 });
-
 const buildRequestToEdit = ref({});
-const loading = ref(false);
-
-const userInfo = ref({
-  is_authenticated: false,
-  is_superuser: false,
-  users: []
-});
 
 const filters = ref({
   id: '',
@@ -43,13 +42,61 @@ const statusLabels = {
   cancelled: 'Отменено'
 };
 
-let filterTimer = null;
-function onFilterInput() {
-  clearTimeout(filterTimer);
-  filterTimer = setTimeout(() => {
-    fetchBuildRequests();
-  }, 300);
+const page = ref(0);
+const pageItemsCount = ref(15);
+
+const paginatedRequests = computed(() =>
+  buildRequests.value.slice(
+    page.value * pageItemsCount.value,
+    (page.value + 1) * pageItemsCount.value
+  )
+);
+
+const pagesCount = computed(() =>
+  Math.ceil(buildRequests.value.length / pageItemsCount.value)
+);
+
+const exportUrl = computed(() => {
+  const params = new URLSearchParams(filters.value);
+  return `/api/build-requests/export/?${params.toString()}`;
+});
+
+const stats = ref({
+  count: 0,
+  avg: 0,
+  max: 0,
+  min: 0
+});
+
+async function fetchStats() {
+  const r = await axios.get('/api/build-requests/stats/', {
+    params: { ...filters.value }
+  });
+  stats.value = r.data;
 }
+
+async function fetchBuildRequests() {
+  loading.value = true;
+  const r = await axios.get('/api/build-requests/', {
+    params: { ...filters.value }
+  });
+  buildRequests.value = r.data;
+  await fetchStats();
+  loading.value = false;
+}
+
+let filterTimer = null;
+watch(
+  filters,
+  () => {
+    page.value = 0;
+    clearTimeout(filterTimer);
+    filterTimer = setTimeout(() => {
+      fetchBuildRequests();
+    }, 250);
+  },
+  { deep: true }
+);
 
 function resetFilters() {
   filters.value = {
@@ -61,41 +108,10 @@ function resetFilters() {
     comment: '',
     user: ''
   };
-  fetchBuildRequests();
-}
-
-const exportUrl = computed(() => {
-  const params = new URLSearchParams(filters.value);
-  return `/api/build-requests/export/?${params.toString()}`;
-});
-
-const usersById = computed(() =>
-  Object.fromEntries((userInfo.value.users || []).map(u => [u.id, u.username]))
-);
-
-const stats = ref({
-  count: 0,
-  avg: 0,
-  max: 0,
-  min: 0
-});
-
-async function fetchStats() {
-  const r = await axios.get('/api/build-requests/stats/', { params: filters.value });
-  stats.value = r.data;
-}
-
-async function fetchBuildRequests() {
-  loading.value = true;
-  const r = await axios.get('/api/build-requests/', { params: filters.value });
-  buildRequests.value = r.data;
-  await fetchStats();
-  loading.value = false;
 }
 
 onBeforeMount(async () => {
   axios.defaults.headers.common['X-CSRFToken'] = Cookies.get('csrftoken');
-  await fetchUserInfo();
   await fetchBuildRequests();
 });
 
@@ -121,17 +137,16 @@ function onEditClick(item) {
 }
 
 async function onUpdateBuildRequest() {
-  const payload = { ...buildRequestToEdit.value };
-  const id = payload.id;
-  delete payload.id;
+  const payload = {
+    employee: buildRequestToEdit.value.employee,
+    target_workload: buildRequestToEdit.value.target_workload,
+    request_type: buildRequestToEdit.value.request_type,
+    status: buildRequestToEdit.value.status,
+    comment: buildRequestToEdit.value.comment || ''
+  };
 
-  await axios.put(`/api/build-requests/${id}/`, payload);
+  await axios.patch(`/api/build-requests/${buildRequestToEdit.value.id}/`, payload);
   await fetchBuildRequests();
-}
-
-async function fetchUserInfo() {
-  const r = await axios.get('/api/user-info/');
-  userInfo.value = r.data;
 }
 </script>
 
@@ -237,27 +252,28 @@ async function fetchUserInfo() {
           <th>Тип</th>
           <th>Статус</th>
           <th>Комментарий</th>
-          <th v-if="userInfo.is_superuser">Пользователь</th>
+          <th v-if="isSuperuser">Пользователь</th>
+          <th>Действия</th>
         </tr>
         <tr>
           <th style="width: 80px;">
-            <input type="number" class="form-control form-control-sm" placeholder="ID" v-model="filters.id" @input="onFilterInput" />
+            <input type="number" class="form-control form-control-sm" placeholder="ID" v-model="filters.id" />
           </th>
           <th>
-            <input type="text" class="form-control form-control-sm" placeholder="Назначение..." v-model="filters.target_workload" @input="onFilterInput" />
+            <input type="text" class="form-control form-control-sm" placeholder="Назначение..." v-model="filters.target_workload" />
           </th>
           <th style="width: 110px;">
-            <input type="number" class="form-control form-control-sm" placeholder="ID сотр." v-model="filters.employee" @input="onFilterInput" />
+            <input type="number" class="form-control form-control-sm" placeholder="ID сотр." v-model="filters.employee" />
           </th>
           <th>
-            <select class="form-select form-select-sm" v-model="filters.request_type" @change="fetchBuildRequests">
+            <select class="form-select form-select-sm" v-model="filters.request_type">
               <option value="">Все</option>
               <option value="assembly">Сборка</option>
               <option value="upgrade">Апгрейд</option>
             </select>
           </th>
           <th>
-            <select class="form-select form-select-sm" v-model="filters.status" @change="fetchBuildRequests">
+            <select class="form-select form-select-sm" v-model="filters.status">
               <option value="">Все</option>
               <option value="pending">Ожидает</option>
               <option value="in_progress">В сборке</option>
@@ -266,54 +282,60 @@ async function fetchUserInfo() {
             </select>
           </th>
           <th>
-            <input type="text" class="form-control form-control-sm" placeholder="Комментарий..." v-model="filters.comment" @input="onFilterInput" />
+            <input type="text" class="form-control form-control-sm" placeholder="Комментарий..." v-model="filters.comment" />
           </th>
-          <th v-if="userInfo.is_superuser">
-            <select class="form-select form-select-sm" v-model="filters.user" @change="fetchBuildRequests">
+          <th v-if="isSuperuser">
+            <select class="form-select form-select-sm" v-model="filters.user">
               <option value="">Все</option>
-              <option v-for="u in userInfo.users" :key="u.id" :value="u.id">{{ u.username }}</option>
+              <option v-for="u in users" :key="u.id" :value="u.id">{{ u.username }}</option>
             </select>
           </th>
+          <th></th>
         </tr>
       </thead>
       <tbody>
         <tr v-if="loading">
-          <td :colspan="userInfo.is_superuser ? 7 : 6" class="text-center text-muted">Загрузка данных...</td>
+          <td :colspan="isSuperuser ? 8 : 7" class="text-center text-muted">Загрузка данных...</td>
         </tr>
-        <tr v-else v-for="item in buildRequests" :key="item.id">
+        <tr v-else v-for="item in paginatedRequests" :key="item.id">
           <td>{{ item.id }}</td>
           <td><strong>{{ item.target_workload }}</strong></td>
           <td>{{ item.employee }}</td>
           <td>{{ typeLabels[item.request_type] ?? item.request_type }}</td>
           <td>{{ statusLabels[item.status] ?? item.status }}</td>
           <td>{{ item.comment }}</td>
-          <td v-if="userInfo.is_superuser">{{ usersById[item.user] ?? item.user ?? '—' }}</td>
+          <td v-if="isSuperuser">{{ item.user_instance?.username ?? '—' }}</td>
+          <td class="text-nowrap">
+            <button
+              class="btn btn-sm btn-success me-1"
+              data-bs-toggle="modal"
+              data-bs-target="#editBuildRequestModal"
+              @click="onEditClick(item)"
+              title="Редактировать"
+            >
+              <i class="bi bi-pen-fill"></i>
+            </button>
+            <button class="btn btn-sm btn-danger" @click="onRemoveClick(item)" title="Удалить">
+              <i class="bi bi-x"></i>
+            </button>
+          </td>
         </tr>
       </tbody>
     </table>
 
-    <h4 class="my-4">Управление заявками</h4>
-    <div
-      v-for="item in buildRequests"
-      :key="item.id"
-      class="d-flex align-items-center justify-content-between border p-2 mb-2 rounded bg-light"
-    >
-      <div>
-        <strong>Заявка #{{ item.id }}: {{ item.target_workload }}</strong>
-        <span class="text-muted ms-2">
-          (Статус: {{ statusLabels[item.status] ?? item.status }}, Сотрудник ID: {{ item.employee }})
-        </span>
-      </div>
-
-      <div class="d-flex gap-2">
-        <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#editBuildRequestModal" @click="onEditClick(item)">
-          <i class="bi bi-pen-fill"></i>
-        </button>
-        <button class="btn btn-danger" @click="onRemoveClick(item)">
-          <i class="bi bi-x"></i>
-        </button>
-      </div>
-    </div>
+    <nav v-if="pagesCount > 1" aria-label="Навигация по страницам">
+      <ul class="pagination justify-content-center">
+        <li class="page-item" :class="{ disabled: page <= 0 }">
+          <button class="page-link" @click="page -= 1">Назад</button>
+        </li>
+        <li class="page-item disabled">
+          <span class="page-link">Стр. {{ page + 1 }} из {{ pagesCount }}</span>
+        </li>
+        <li class="page-item" :class="{ disabled: page >= pagesCount - 1 }">
+          <button class="page-link" @click="page += 1">Вперёд</button>
+        </li>
+      </ul>
+    </nav>
 
     <div class="modal fade" id="editBuildRequestModal" tabindex="-1">
       <div class="modal-dialog">
@@ -373,6 +395,3 @@ async function fetchUserInfo() {
     </div>
   </div>
 </template>
-
-<style scoped>
-</style>

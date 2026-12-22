@@ -1,17 +1,18 @@
 <script setup>
-import { computed, onBeforeMount, ref } from 'vue';
+import { computed, onBeforeMount, ref, watch } from 'vue';
 import axios from 'axios';
 import Cookies from 'js-cookie';
 import { Modal } from 'bootstrap';
 
 const categories = ref([]);
+const loading = ref(false);
+
 const categoryToAdd = ref({
   name: '',
   is_standalone: false
 });
 
 const categoryToEdit = ref({});
-const loading = ref(false);
 
 const categoryPictureRef = ref(null);
 const categoryAddPictureUrl = ref('');
@@ -25,23 +26,19 @@ const filters = ref({
   has_picture: ''
 });
 
-let filterTimer = null;
-function onFilterInput() {
-  clearTimeout(filterTimer);
-  filterTimer = setTimeout(() => {
-    fetchCategories();
-  }, 300);
-}
+const page = ref(0);
+const pageItemsCount = ref(15);
 
-function resetFilters() {
-  filters.value = {
-    id: '',
-    name: '',
-    is_standalone: '',
-    has_picture: ''
-  };
-  fetchCategories();
-}
+const paginatedCategories = computed(() =>
+  categories.value.slice(
+    page.value * pageItemsCount.value,
+    (page.value + 1) * pageItemsCount.value
+  )
+);
+
+const pagesCount = computed(() =>
+  Math.ceil(categories.value.length / pageItemsCount.value)
+);
 
 const exportUrl = computed(() => {
   const params = new URLSearchParams(filters.value);
@@ -56,16 +53,42 @@ const stats = ref({
 });
 
 async function fetchStats() {
-  const r = await axios.get('/api/categories/stats/', { params: filters.value });
+  const r = await axios.get('/api/categories/stats/', {
+    params: { ...filters.value }
+  });
   stats.value = r.data;
 }
 
 async function fetchCategories() {
   loading.value = true;
-  const r = await axios.get('/api/categories/', { params: filters.value });
+  const r = await axios.get('/api/categories/', {
+    params: { ...filters.value }
+  });
   categories.value = r.data;
   await fetchStats();
   loading.value = false;
+}
+
+let filterTimer = null;
+watch(
+  filters,
+  () => {
+    page.value = 0;
+    clearTimeout(filterTimer);
+    filterTimer = setTimeout(() => {
+      fetchCategories();
+    }, 250);
+  },
+  { deep: true }
+);
+
+function resetFilters() {
+  filters.value = {
+    id: '',
+    name: '',
+    is_standalone: '',
+    has_picture: ''
+  };
 }
 
 onBeforeMount(async () => {
@@ -133,8 +156,7 @@ function categoryAddPictureChange() {
 function onPictureClick(url) {
   const fullUrl = url.startsWith('http') ? url : `http://localhost:8000${url}`;
   previewPictureUrl.value = fullUrl;
-  const modalEl = document.getElementById('picturePreviewModal');
-  Modal.getOrCreateInstance(modalEl).show();
+  Modal.getOrCreateInstance(document.getElementById('picturePreviewModal')).show();
 }
 </script>
 
@@ -157,7 +179,7 @@ function onPictureClick(url) {
           </div>
         </div>
 
-        <div class="col-auto">
+        <div class="col-auto d-flex align-items-center">
           <input class="form-control" type="file" accept="image/*" ref="categoryPictureRef" @change="categoryAddPictureChange" />
         </div>
 
@@ -172,7 +194,7 @@ function onPictureClick(url) {
     </form>
 
     <div class="d-flex justify-content-between align-items-center my-4">
-      <h4 class="mb-0">Категории на складе</h4>
+      <h4 class="mb-0">Категории оборудования</h4>
       <div class="d-flex gap-2">
         <a :href="exportUrl" class="btn btn-success btn-sm">
           <i class="bi bi-file-earmark-excel me-1"></i>Сохранить в Excel
@@ -217,66 +239,82 @@ function onPictureClick(url) {
           <th>Название</th>
           <th>Тип</th>
           <th>Изображение</th>
+          <th>Действия</th>
         </tr>
         <tr>
           <th style="width: 80px;">
-            <input type="number" class="form-control form-control-sm" placeholder="ID" v-model="filters.id" @input="onFilterInput" />
+            <input type="number" class="form-control form-control-sm" placeholder="ID" v-model="filters.id" />
           </th>
           <th>
-            <input type="text" class="form-control form-control-sm" placeholder="Название..." v-model="filters.name" @input="onFilterInput" />
+            <input type="text" class="form-control form-control-sm" placeholder="Название..." v-model="filters.name" />
           </th>
           <th>
-            <select class="form-select form-select-sm" v-model="filters.is_standalone" @change="fetchCategories">
+            <select class="form-select form-select-sm" v-model="filters.is_standalone">
               <option value="">Все</option>
               <option value="true">Самостоятельное устройство</option>
               <option value="false">Комплектующее</option>
             </select>
           </th>
           <th>
-            <select class="form-select form-select-sm" v-model="filters.has_picture" @change="fetchCategories">
+            <select class="form-select form-select-sm" v-model="filters.has_picture">
               <option value="">Все</option>
               <option value="true">С фото</option>
               <option value="false">Без фото</option>
             </select>
           </th>
+          <th></th>
         </tr>
       </thead>
       <tbody>
         <tr v-if="loading">
-          <td colspan="4" class="text-center text-muted">Загрузка данных...</td>
+          <td colspan="5" class="text-center text-muted">Загрузка данных...</td>
         </tr>
-        <tr v-else v-for="item in categories" :key="item.id">
+        <tr v-else v-for="item in paginatedCategories" :key="item.id">
           <td>{{ item.id }}</td>
           <td><strong>{{ item.name }}</strong></td>
           <td>{{ item.is_standalone ? 'Самостоятельное устройство' : 'Комплектующее' }}</td>
-          <td v-if="item.picture">
-            <img :src="item.picture" style="max-height: 60px; cursor: pointer;" class="rounded border shadow-sm" @click="onPictureClick(item.picture)" />
+          <td>
+            <img
+              v-if="item.picture"
+              :src="item.picture"
+              style="max-height: 60px; cursor: pointer;"
+              class="rounded border shadow-sm"
+              @click="onPictureClick(item.picture)"
+              alt="Фото категории"
+            />
+            <span v-else class="text-muted">Нет фото</span>
           </td>
-          <td v-else class="text-muted">Нет фото</td>
+          <td class="text-nowrap">
+            <button
+              class="btn btn-sm btn-success me-1"
+              data-bs-toggle="modal"
+              data-bs-target="#editCategoryModal"
+              @click="onEditClick(item)"
+              title="Редактировать"
+            >
+              <i class="bi bi-pen-fill"></i>
+            </button>
+            <button class="btn btn-sm btn-danger" @click="onRemoveClick(item)" title="Удалить">
+              <i class="bi bi-x"></i>
+            </button>
+          </td>
         </tr>
       </tbody>
     </table>
 
-    <h4 class="my-4">Управление категориями</h4>
-    <div
-      v-for="item in categories"
-      :key="item.id"
-      class="d-flex align-items-center justify-content-between border p-2 mb-2 rounded bg-light"
-    >
-      <div>
-        <strong>{{ item.name }}</strong>
-        <span class="text-muted ms-2">({{ item.is_standalone ? 'Самостоятельное устройство' : 'Комплектующее' }})</span>
-      </div>
-
-      <div class="d-flex gap-2">
-        <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#editCategoryModal" @click="onEditClick(item)">
-          <i class="bi bi-pen-fill"></i>
-        </button>
-        <button class="btn btn-danger" @click="onRemoveClick(item)">
-          <i class="bi bi-x"></i>
-        </button>
-      </div>
-    </div>
+    <nav v-if="pagesCount > 1" aria-label="Навигация по страницам">
+      <ul class="pagination justify-content-center">
+        <li class="page-item" :class="{ disabled: page <= 0 }">
+          <button class="page-link" @click="page -= 1">Назад</button>
+        </li>
+        <li class="page-item disabled">
+          <span class="page-link">Стр. {{ page + 1 }} из {{ pagesCount }}</span>
+        </li>
+        <li class="page-item" :class="{ disabled: page >= pagesCount - 1 }">
+          <button class="page-link" @click="page += 1">Вперёд</button>
+        </li>
+      </ul>
+    </nav>
 
     <div class="modal fade" id="editCategoryModal" tabindex="-1">
       <div class="modal-dialog">
@@ -320,13 +358,10 @@ function onPictureClick(url) {
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
           </div>
           <div class="modal-body text-center pt-0">
-            <img :src="previewPictureUrl" class="img-fluid rounded shadow" />
+            <img :src="previewPictureUrl" class="img-fluid rounded shadow" alt="Увеличенное фото" />
           </div>
         </div>
       </div>
     </div>
   </div>
 </template>
-
-<style scoped>
-</style>

@@ -1,10 +1,18 @@
 <script setup>
-import { computed, onBeforeMount, ref } from 'vue';
+import { computed, onBeforeMount, ref, watch } from 'vue';
 import axios from 'axios';
 import Cookies from 'js-cookie';
 import { Modal } from 'bootstrap';
+import { storeToRefs } from 'pinia';
+import { useUserStore } from '@/stores/userStore';
+
+const userStore = useUserStore();
+const { isSuperuser, users } = storeToRefs(userStore);
 
 const components = ref([]);
+const categories = ref([]);
+const loading = ref(false);
+
 const componentToAdd = ref({
   model_name: '',
   category: '',
@@ -13,21 +21,12 @@ const componentToAdd = ref({
   quantity_stock: 1,
   status: 'В наличии'
 });
-
-const categories = ref([]);
 const componentToEdit = ref({});
-const loading = ref(false);
 
 const componentPictureRef = ref(null);
 const componentAddPictureUrl = ref('');
 const componentEditPictureRef = ref(null);
 const previewPictureUrl = ref('');
-
-const userInfo = ref({
-  is_authenticated: false,
-  is_superuser: false,
-  users: []
-});
 
 const filters = ref({
   id: '',
@@ -41,40 +40,24 @@ const filters = ref({
   user: ''
 });
 
-let filterTimer = null;
-function onFilterInput() {
-  clearTimeout(filterTimer);
-  filterTimer = setTimeout(() => {
-    fetchComponents();
-  }, 300);
-}
+const page = ref(0);
+const pageItemsCount = ref(15);
 
-function resetFilters() {
-  filters.value = {
-    id: '',
-    model_name: '',
-    serial_number: '',
-    specifications: '',
-    quantity_stock: '',
-    status: '',
-    category: '',
-    has_picture: ''
-  };
-  fetchComponents();
-}
+const paginatedComponents = computed(() =>
+  components.value.slice(
+    page.value * pageItemsCount.value,
+    (page.value + 1) * pageItemsCount.value
+  )
+);
+
+const pagesCount = computed(() =>
+  Math.ceil(components.value.length / pageItemsCount.value)
+);
 
 const exportUrl = computed(() => {
   const params = new URLSearchParams(filters.value);
   return `/api/components/export/?${params.toString()}`;
 });
-
-const categoriesById = computed(() =>
-  Object.fromEntries(categories.value.map(c => [c.id, c.name]))
-);
-
-const usersById = computed(() =>
-  Object.fromEntries((userInfo.value.users || []).map(u => [u.id, u.username]))
-);
 
 const stats = ref({
   count: 0,
@@ -84,13 +67,17 @@ const stats = ref({
 });
 
 async function fetchStats() {
-  const r = await axios.get('/api/components/stats/', { params: filters.value });
+  const r = await axios.get('/api/components/stats/', {
+    params: { ...filters.value }
+  });
   stats.value = r.data;
 }
 
 async function fetchComponents() {
   loading.value = true;
-  const r = await axios.get('/api/components/', { params: filters.value });
+  const r = await axios.get('/api/components/', {
+    params: { ...filters.value }
+  });
   components.value = r.data;
   await fetchStats();
   loading.value = false;
@@ -101,14 +88,35 @@ async function fetchCategories() {
   categories.value = r.data;
 }
 
-async function fetchUserInfo() {
-  const r = await axios.get('/api/user-info/');
-  userInfo.value = r.data;
+let filterTimer = null;
+watch(
+  filters,
+  () => {
+    page.value = 0;
+    clearTimeout(filterTimer);
+    filterTimer = setTimeout(() => {
+      fetchComponents();
+    }, 250);
+  },
+  { deep: true }
+);
+
+function resetFilters() {
+  filters.value = {
+    id: '',
+    model_name: '',
+    serial_number: '',
+    specifications: '',
+    quantity_stock: '',
+    status: '',
+    category: '',
+    has_picture: '',
+    user: ''
+  };
 }
 
 onBeforeMount(async () => {
   axios.defaults.headers.common['X-CSRFToken'] = Cookies.get('csrftoken');
-  await fetchUserInfo();
   await fetchCategories();
   await fetchComponents();
 });
@@ -125,16 +133,10 @@ async function onComponentAdd() {
   formData.append('specifications', componentToAdd.value.specifications);
   formData.append('quantity_stock', componentToAdd.value.quantity_stock);
   formData.append('status', componentToAdd.value.status);
-
-  const categoryId = typeof componentToAdd.value.category === 'object'
-    ? componentToAdd.value.category.id
-    : componentToAdd.value.category;
-  formData.append('category', categoryId);
+  formData.append('category', componentToAdd.value.category);
 
   await axios.post('/api/components/', formData, {
-    headers: {
-      'Content-Type': 'multipart/form-data'
-    }
+    headers: { 'Content-Type': 'multipart/form-data' }
   });
 
   componentToAdd.value = {
@@ -145,7 +147,6 @@ async function onComponentAdd() {
     quantity_stock: 1,
     status: 'В наличии'
   };
-
   if (componentPictureRef.value) {
     componentPictureRef.value.value = '';
   }
@@ -175,16 +176,10 @@ async function onUpdateComponent() {
   formData.append('specifications', componentToEdit.value.specifications || '');
   formData.append('quantity_stock', componentToEdit.value.quantity_stock);
   formData.append('status', componentToEdit.value.status);
-
-  const categoryId = typeof componentToEdit.value.category === 'object'
-    ? componentToEdit.value.category.id
-    : componentToEdit.value.category;
-  formData.append('category', categoryId);
+  formData.append('category', componentToEdit.value.category);
 
   await axios.patch(`/api/components/${componentToEdit.value.id}/`, formData, {
-    headers: {
-      'Content-Type': 'multipart/form-data'
-    }
+    headers: { 'Content-Type': 'multipart/form-data' }
   });
 
   if (componentEditPictureRef.value) {
@@ -202,9 +197,7 @@ function componentAddPictureChange() {
 function onPictureClick(url) {
   const fullUrl = url.startsWith('http') ? url : `http://localhost:8000${url}`;
   previewPictureUrl.value = fullUrl;
-  const modalEl = document.getElementById('picturePreviewModal');
-  const modal = Modal.getOrCreateInstance(modalEl);
-  modal.show();
+  Modal.getOrCreateInstance(document.getElementById('picturePreviewModal')).show();
 }
 </script>
 
@@ -215,53 +208,28 @@ function onPictureClick(url) {
       <div class="row g-3">
         <div class="col-md-4">
           <div class="form-floating">
-            <input
-              type="text"
-              class="form-control"
-              id="modelInput"
-              v-model="componentToAdd.model_name"
-              required
-            />
+            <input type="text" class="form-control" id="modelInput" v-model="componentToAdd.model_name" required />
             <label for="modelInput">Модель</label>
           </div>
         </div>
 
         <div class="col-md-3">
           <div class="form-floating">
-            <input
-              type="text"
-              class="form-control"
-              id="serialInput"
-              v-model="componentToAdd.serial_number"
-              required
-            />
+            <input type="text" class="form-control" id="serialInput" v-model="componentToAdd.serial_number" required />
             <label for="serialInput">Серийный номер</label>
           </div>
         </div>
 
         <div class="col-md-3">
           <div class="form-floating">
-            <input
-              type="text"
-              class="form-control"
-              id="specsInput"
-              v-model="componentToAdd.specifications"
-              required
-            />
+            <input type="text" class="form-control" id="specsInput" v-model="componentToAdd.specifications" required />
             <label for="specsInput">Технические характеристики</label>
           </div>
         </div>
 
         <div class="col-md-2">
           <div class="form-floating">
-            <input
-              type="number"
-              class="form-control"
-              id="quantityInput"
-              v-model="componentToAdd.quantity_stock"
-              min="1"
-              required
-            />
+            <input type="number" class="form-control" id="quantityInput" v-model="componentToAdd.quantity_stock" min="1" required />
             <label for="quantityInput">Кол-во на складе</label>
           </div>
         </div>
@@ -286,13 +254,7 @@ function onPictureClick(url) {
         </div>
 
         <div class="col-auto d-flex align-items-center">
-          <input
-            class="form-control"
-            type="file"
-            accept="image/*"
-            ref="componentPictureRef"
-            @change="componentAddPictureChange"
-          />
+          <input class="form-control" type="file" accept="image/*" ref="componentPictureRef" @change="componentAddPictureChange" />
         </div>
 
         <div class="col-auto" v-if="componentAddPictureUrl">
@@ -300,9 +262,7 @@ function onPictureClick(url) {
         </div>
 
         <div class="col-12">
-          <button class="btn btn-primary" type="submit">
-            Добавить
-          </button>
+          <button class="btn btn-primary" type="submit">Добавить</button>
         </div>
       </div>
     </form>
@@ -357,64 +317,66 @@ function onPictureClick(url) {
           <th>Статус</th>
           <th>Категория</th>
           <th>Изображение</th>
-          <th v-if="userInfo.is_superuser">Пользователь</th>
+          <th v-if="isSuperuser">Пользователь</th>
+          <th>Действия</th>
         </tr>
         <tr>
           <th style="width: 80px;">
-            <input type="number" class="form-control form-control-sm" placeholder="ID" v-model="filters.id" @input="onFilterInput" />
+            <input type="number" class="form-control form-control-sm" placeholder="ID" v-model="filters.id" />
           </th>
           <th>
-            <input type="text" class="form-control form-control-sm" placeholder="Модель..." v-model="filters.model_name" @input="onFilterInput" />
+            <input type="text" class="form-control form-control-sm" placeholder="Модель..." v-model="filters.model_name" />
           </th>
           <th>
-            <input type="text" class="form-control form-control-sm" placeholder="Серийный №..." v-model="filters.serial_number" @input="onFilterInput" />
+            <input type="text" class="form-control form-control-sm" placeholder="Серийный №..." v-model="filters.serial_number" />
           </th>
           <th>
-            <input type="text" class="form-control form-control-sm" placeholder="Характеристики..." v-model="filters.specifications" @input="onFilterInput" />
+            <input type="text" class="form-control form-control-sm" placeholder="Характеристики..." v-model="filters.specifications" />
           </th>
           <th style="width: 95px;">
-            <input type="number" class="form-control form-control-sm" placeholder="Кол-во" v-model="filters.quantity_stock" @input="onFilterInput" />
+            <input type="number" class="form-control form-control-sm" placeholder="Кол-во" v-model="filters.quantity_stock" />
           </th>
           <th>
-            <select class="form-select form-select-sm" v-model="filters.status" @change="fetchComponents">
+            <select class="form-select form-select-sm" v-model="filters.status">
               <option value="">Все</option>
               <option value="В наличии">В наличии</option>
               <option value="Нет в наличии">Нет в наличии</option>
             </select>
           </th>
           <th>
-            <select class="form-select form-select-sm" v-model="filters.category" @change="fetchComponents">
+            <select class="form-select form-select-sm" v-model="filters.category">
               <option value="">Все</option>
               <option v-for="g in categories" :key="g.id" :value="g.id">{{ g.name }}</option>
             </select>
           </th>
           <th>
-            <select class="form-select form-select-sm" v-model="filters.has_picture" @change="fetchComponents">
+            <select class="form-select form-select-sm" v-model="filters.has_picture">
               <option value="">Все</option>
               <option value="true">С фото</option>
               <option value="false">Без фото</option>
             </select>
           </th>
-          <th v-if="userInfo.is_superuser">
-            <select class="form-select form-select-sm" v-model="filters.user" @change="fetchComponents">
+          <th v-if="isSuperuser">
+            <select class="form-select form-select-sm" v-model="filters.user">
               <option value="">Все</option>
-              <option v-for="u in userInfo.users" :key="u.id" :value="u.id">{{ u.username }}</option>
+              <option v-for="u in users" :key="u.id" :value="u.id">{{ u.username }}</option>
             </select>
           </th>
+          <th></th>
         </tr>
       </thead>
       <tbody>
         <tr v-if="loading">
-          <td :colspan="userInfo.is_superuser ? 9 : 8" class="text-center text-muted">Загрузка данных...</td>
+          <td :colspan="isSuperuser ? 10 : 9" class="text-center text-muted">Загрузка данных...</td>
         </tr>
-        <tr v-else v-for="item in components" :key="item.id">
+        <tr v-else v-for="item in paginatedComponents" :key="item.id">
           <td>{{ item.id }}</td>
           <td><strong>{{ item.model_name }}</strong></td>
           <td><code>{{ item.serial_number }}</code></td>
           <td>{{ item.specifications }}</td>
           <td>{{ item.quantity_stock }}</td>
           <td>{{ item.status }}</td>
-          <td>{{ categoriesById[item.category] ?? item.category }}</td>
+          <td>{{ item.category_instance?.name ?? item.category }}</td>
           <td>
             <img
               v-if="item.picture"
@@ -426,44 +388,40 @@ function onPictureClick(url) {
             />
             <span v-else class="text-muted">Нет фото</span>
           </td>
-          <td v-if="userInfo.is_superuser">
-            {{ usersById[item.user] ?? item.user ?? '—' }}
+          <td v-if="isSuperuser">
+            {{ item.user_instance?.username ?? '—' }}
+          </td>
+          <td class="text-nowrap">
+            <button
+              class="btn btn-sm btn-success me-1"
+              data-bs-toggle="modal"
+              data-bs-target="#editComponentModal"
+              @click="onEditClick(item)"
+              title="Редактировать"
+            >
+              <i class="bi bi-pen-fill"></i>
+            </button>
+            <button class="btn btn-sm btn-danger" @click="onRemoveClick(item)" title="Удалить">
+              <i class="bi bi-x"></i>
+            </button>
           </td>
         </tr>
       </tbody>
     </table>
 
-    <h4 class="my-4">Управление компонентами</h4>
-    <div
-      v-for="item in components"
-      :key="item.id"
-      class="d-flex align-items-center justify-content-between border p-2 mb-2 rounded bg-light"
-    >
-      <div>
-        <strong>{{ item.model_name }}</strong>
-        <span class="text-muted ms-2">({{ categoriesById[item.category] ?? item.category }})</span>
-      </div>
-
-      <div class="d-flex gap-2">
-        <button
-          class="btn btn-sm btn-success"
-          data-bs-toggle="modal"
-          data-bs-target="#editComponentModal"
-          @click="onEditClick(item)"
-          title="Редактировать"
-        >
-          <i class="bi bi-pen-fill"></i>
-        </button>
-
-        <button
-          class="btn btn-sm btn-danger"
-          @click="onRemoveClick(item)"
-          title="Удалить"
-        >
-          <i class="bi bi-x"></i>
-        </button>
-      </div>
-    </div>
+    <nav v-if="pagesCount > 1" aria-label="Навигация по страницам">
+      <ul class="pagination justify-content-center">
+        <li class="page-item" :class="{ disabled: page <= 0 }">
+          <button class="page-link" @click="page -= 1">Назад</button>
+        </li>
+        <li class="page-item disabled">
+          <span class="page-link">Стр. {{ page + 1 }} из {{ pagesCount }}</span>
+        </li>
+        <li class="page-item" :class="{ disabled: page >= pagesCount - 1 }">
+          <button class="page-link" @click="page += 1">Вперёд</button>
+        </li>
+      </ul>
+    </nav>
 
     <div class="modal fade" id="editComponentModal" tabindex="-1">
       <div class="modal-dialog">
@@ -543,6 +501,3 @@ function onPictureClick(url) {
     </div>
   </div>
 </template>
-
-<style scoped>
-</style>

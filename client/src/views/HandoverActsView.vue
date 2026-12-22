@@ -1,9 +1,17 @@
 <script setup>
-import { computed, onBeforeMount, ref } from 'vue';
+import { computed, onBeforeMount, ref, watch } from 'vue';
 import axios from 'axios';
 import Cookies from 'js-cookie';
+import { storeToRefs } from 'pinia';
+import { useUserStore } from '@/stores/userStore';
+
+const userStore = useUserStore();
+const { isSuperuser, users } = storeToRefs(userStore);
 
 const handoverActs = ref([]);
+const buildRequests = ref([]);
+const loading = ref(false);
+
 const handoverActToAdd = ref({
   request: '',
   receiver_user: 1,
@@ -11,16 +19,7 @@ const handoverActToAdd = ref({
   inventory_tag: '',
   workplace_location: ''
 });
-
-const buildRequests = ref([]);
 const handoverActToEdit = ref({});
-const loading = ref(false);
-
-const userInfo = ref({
-  is_authenticated: false,
-  is_superuser: false,
-  users: []
-});
 
 const filters = ref({
   id: '',
@@ -32,13 +31,66 @@ const filters = ref({
   user: ''
 });
 
-let filterTimer = null;
-function onFilterInput() {
-  clearTimeout(filterTimer);
-  filterTimer = setTimeout(() => {
-    fetchHandoverActs();
-  }, 300);
+const page = ref(0);
+const pageItemsCount = ref(15);
+
+const paginatedActs = computed(() =>
+  handoverActs.value.slice(
+    page.value * pageItemsCount.value,
+    (page.value + 1) * pageItemsCount.value
+  )
+);
+
+const pagesCount = computed(() =>
+  Math.ceil(handoverActs.value.length / pageItemsCount.value)
+);
+
+const exportUrl = computed(() => {
+  const params = new URLSearchParams(filters.value);
+  return `/api/handover-acts/export/?${params.toString()}`;
+});
+
+const stats = ref({
+  count: 0,
+  avg: 0,
+  max: 0,
+  min: 0
+});
+
+async function fetchStats() {
+  const r = await axios.get('/api/handover-acts/stats/', {
+    params: { ...filters.value }
+  });
+  stats.value = r.data;
 }
+
+async function fetchHandoverActs() {
+  loading.value = true;
+  const r = await axios.get('/api/handover-acts/', {
+    params: { ...filters.value }
+  });
+  handoverActs.value = r.data;
+  await fetchStats();
+  loading.value = false;
+}
+
+async function fetchBuildRequests() {
+  const r = await axios.get('/api/build-requests/');
+  buildRequests.value = r.data;
+}
+
+let filterTimer = null;
+watch(
+  filters,
+  () => {
+    page.value = 0;
+    clearTimeout(filterTimer);
+    filterTimer = setTimeout(() => {
+      fetchHandoverActs();
+    }, 250);
+  },
+  { deep: true }
+);
 
 function resetFilters() {
   filters.value = {
@@ -50,50 +102,10 @@ function resetFilters() {
     issuer_user: '',
     user: ''
   };
-  fetchHandoverActs();
 }
-
-const exportUrl = computed(() => {
-  const params = new URLSearchParams(filters.value);
-  return `/api/handover-acts/export/?${params.toString()}`;
-});
-
-const usersById = computed(() =>
-  Object.fromEntries((userInfo.value.users || []).map(u => [u.id, u.username]))
-);
-
-const stats = ref({
-  count: 0,
-  avg: 0,
-  max: 0,
-  min: 0
-});
-
-async function fetchStats() {
-  const r = await axios.get('/api/handover-acts/stats/', { params: filters.value });
-  stats.value = r.data;
-}
-
-async function fetchHandoverActs() {
-  loading.value = true;
-  const r = await axios.get('/api/handover-acts/', { params: filters.value });
-  handoverActs.value = r.data;
-  await fetchStats();
-  loading.value = false;
-}
-
-async function fetchBuildRequests() {
-  const r = await axios.get('/api/build-requests/');
-  buildRequests.value = r.data;
-}
-
-const requestsById = computed(() =>
-  Object.fromEntries(buildRequests.value.map(req => [req.id, req.target_workload]))
-);
 
 onBeforeMount(async () => {
   axios.defaults.headers.common['X-CSRFToken'] = Cookies.get('csrftoken');
-  await fetchUserInfo();
   await fetchBuildRequests();
   await fetchHandoverActs();
 });
@@ -120,17 +132,16 @@ function onEditClick(act) {
 }
 
 async function onUpdateHandoverAct() {
-  const payload = { ...handoverActToEdit.value };
-  const id = payload.id;
-  delete payload.id;
+  const payload = {
+    request: handoverActToEdit.value.request,
+    receiver_user: handoverActToEdit.value.receiver_user,
+    issuer_user: handoverActToEdit.value.issuer_user,
+    inventory_tag: handoverActToEdit.value.inventory_tag,
+    workplace_location: handoverActToEdit.value.workplace_location
+  };
 
-  await axios.put(`/api/handover-acts/${id}/`, payload);
+  await axios.patch(`/api/handover-acts/${handoverActToEdit.value.id}/`, payload);
   await fetchHandoverActs();
-}
-
-async function fetchUserInfo() {
-  const r = await axios.get('/api/user-info/');
-  userInfo.value = r.data;
 }
 </script>
 
@@ -232,20 +243,21 @@ async function fetchUserInfo() {
           <th>Заявка</th>
           <th>Получатель</th>
           <th>Выдал</th>
-          <th v-if="userInfo.is_superuser">Пользователь</th>
+          <th v-if="isSuperuser">Пользователь</th>
+          <th>Действия</th>
         </tr>
         <tr>
           <th style="width: 80px;">
-            <input type="number" class="form-control form-control-sm" placeholder="ID" v-model="filters.id" @input="onFilterInput" />
+            <input type="number" class="form-control form-control-sm" placeholder="ID" v-model="filters.id" />
           </th>
           <th>
-            <input type="text" class="form-control form-control-sm" placeholder="Инв. №..." v-model="filters.inventory_tag" @input="onFilterInput" />
+            <input type="text" class="form-control form-control-sm" placeholder="Инв. №..." v-model="filters.inventory_tag" />
           </th>
           <th>
-            <input type="text" class="form-control form-control-sm" placeholder="Кабинет..." v-model="filters.workplace_location" @input="onFilterInput" />
+            <input type="text" class="form-control form-control-sm" placeholder="Кабинет..." v-model="filters.workplace_location" />
           </th>
           <th>
-            <select class="form-select form-select-sm" v-model="filters.request" @change="fetchHandoverActs">
+            <select class="form-select form-select-sm" v-model="filters.request">
               <option value="">Все заявки</option>
               <option v-for="req in buildRequests" :key="req.id" :value="req.id">
                 Заявка #{{ req.id }} ({{ req.target_workload }})
@@ -253,54 +265,63 @@ async function fetchUserInfo() {
             </select>
           </th>
           <th style="width: 110px;">
-            <input type="number" class="form-control form-control-sm" placeholder="ID получ." v-model="filters.receiver_user" @input="onFilterInput" />
+            <input type="number" class="form-control form-control-sm" placeholder="ID получ." v-model="filters.receiver_user" />
           </th>
           <th style="width: 110px;">
-            <input type="number" class="form-control form-control-sm" placeholder="ID инж." v-model="filters.issuer_user" @input="onFilterInput" />
+            <input type="number" class="form-control form-control-sm" placeholder="ID инж." v-model="filters.issuer_user" />
           </th>
-          <th v-if="userInfo.is_superuser">
-            <select class="form-select form-select-sm" v-model="filters.user" @change="fetchHandoverActs">
+          <th v-if="isSuperuser">
+            <select class="form-select form-select-sm" v-model="filters.user">
               <option value="">Все</option>
-              <option v-for="u in userInfo.users" :key="u.id" :value="u.id">{{ u.username }}</option>
+              <option v-for="u in users" :key="u.id" :value="u.id">{{ u.username }}</option>
             </select>
           </th>
+          <th></th>
         </tr>
       </thead>
       <tbody>
         <tr v-if="loading">
-          <td :colspan="userInfo.is_superuser ? 7 : 6" class="text-center text-muted">Загрузка данных...</td>
+          <td :colspan="isSuperuser ? 8 : 7" class="text-center text-muted">Загрузка данных...</td>
         </tr>
-        <tr v-else v-for="item in handoverActs" :key="item.id">
+        <tr v-else v-for="item in paginatedActs" :key="item.id">
           <td>{{ item.id }}</td>
           <td><code>{{ item.inventory_tag }}</code></td>
           <td>{{ item.workplace_location }}</td>
-          <td>Заявка #{{ item.request }} ({{ requestsById[item.request] ?? item.request }})</td>
+          <td>Заявка #{{ item.request }} ({{ item.request_instance?.target_workload ?? item.request }})</td>
           <td>Пользователь {{ item.receiver_user }}</td>
           <td>Инженер {{ item.issuer_user }}</td>
-          <td v-if="userInfo.is_superuser">{{ usersById[item.user] ?? item.user ?? '—' }}</td>
+          <td v-if="isSuperuser">{{ item.user_instance?.username ?? '—' }}</td>
+          <td class="text-nowrap">
+            <button
+              class="btn btn-sm btn-success me-1"
+              data-bs-toggle="modal"
+              data-bs-target="#editHandoverActModal"
+              @click="onEditClick(item)"
+              title="Редактировать"
+            >
+              <i class="bi bi-pen-fill"></i>
+            </button>
+            <button class="btn btn-sm btn-danger" @click="onRemoveClick(item)" title="Удалить">
+              <i class="bi bi-x"></i>
+            </button>
+          </td>
         </tr>
       </tbody>
     </table>
 
-    <h4 class="my-4">Управление актами</h4>
-    <div
-      v-for="item in handoverActs"
-      :key="item.id"
-      class="d-flex align-items-center justify-content-between border p-2 mb-2 rounded bg-light"
-    >
-      <div>
-        <strong>{{ item.inventory_tag }}</strong>
-      </div>
-
-      <div class="d-flex gap-2">
-        <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#editHandoverActModal" @click="onEditClick(item)">
-          <i class="bi bi-pen-fill"></i>
-        </button>
-        <button class="btn btn-danger" @click="onRemoveClick(item)">
-          <i class="bi bi-x"></i>
-        </button>
-      </div>
-    </div>
+    <nav v-if="pagesCount > 1" aria-label="Навигация по страницам">
+      <ul class="pagination justify-content-center">
+        <li class="page-item" :class="{ disabled: page <= 0 }">
+          <button class="page-link" @click="page -= 1">Назад</button>
+        </li>
+        <li class="page-item disabled">
+          <span class="page-link">Стр. {{ page + 1 }} из {{ pagesCount }}</span>
+        </li>
+        <li class="page-item" :class="{ disabled: page >= pagesCount - 1 }">
+          <button class="page-link" @click="page += 1">Вперёд</button>
+        </li>
+      </ul>
+    </nav>
 
     <div class="modal fade" id="editHandoverActModal" tabindex="-1">
       <div class="modal-dialog">
@@ -356,6 +377,3 @@ async function fetchUserInfo() {
     </div>
   </div>
 </template>
-
-<style scoped>
-</style>

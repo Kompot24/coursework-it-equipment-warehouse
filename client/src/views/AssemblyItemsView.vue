@@ -1,25 +1,24 @@
 <script setup>
-import { computed, onBeforeMount, ref } from 'vue';
+import { computed, onBeforeMount, ref, watch } from 'vue';
 import axios from 'axios';
 import Cookies from 'js-cookie';
+import { storeToRefs } from 'pinia';
+import { useUserStore } from '@/stores/userStore';
+
+const userStore = useUserStore();
+const { isSuperuser, users } = storeToRefs(userStore);
 
 const assemblyItems = ref([]);
+const components = ref([]);
+const buildRequests = ref([]);
+const loading = ref(false);
+
 const assemblyItemToAdd = ref({
   request: '',
   component: '',
   quantity: 1
 });
-
-const components = ref([]);
-const buildRequests = ref([]);
 const assemblyItemToEdit = ref({});
-const loading = ref(false);
-
-const userInfo = ref({
-  is_authenticated: false,
-  is_superuser: false,
-  users: []
-});
 
 const filters = ref({
   id: '',
@@ -29,33 +28,24 @@ const filters = ref({
   user: ''
 });
 
-let filterTimer = null;
-function onFilterInput() {
-  clearTimeout(filterTimer);
-  filterTimer = setTimeout(() => {
-    fetchAssemblyItems();
-  }, 300);
-}
+const page = ref(0);
+const pageItemsCount = ref(15);
 
-function resetFilters() {
-  filters.value = {
-    id: '',
-    request: '',
-    component: '',
-    quantity: '',
-    user: ''
-  };
-  fetchAssemblyItems();
-}
+const paginatedItems = computed(() =>
+  assemblyItems.value.slice(
+    page.value * pageItemsCount.value,
+    (page.value + 1) * pageItemsCount.value
+  )
+);
+
+const pagesCount = computed(() =>
+  Math.ceil(assemblyItems.value.length / pageItemsCount.value)
+);
 
 const exportUrl = computed(() => {
   const params = new URLSearchParams(filters.value);
   return `/api/assembly-items/export/?${params.toString()}`;
 });
-
-const usersById = computed(() =>
-  Object.fromEntries((userInfo.value.users || []).map(u => [u.id, u.username]))
-);
 
 const stats = ref({
   count: 0,
@@ -65,13 +55,17 @@ const stats = ref({
 });
 
 async function fetchStats() {
-  const r = await axios.get('/api/assembly-items/stats/', { params: filters.value });
+  const r = await axios.get('/api/assembly-items/stats/', {
+    params: { ...filters.value }
+  });
   stats.value = r.data;
 }
 
 async function fetchAssemblyItems() {
   loading.value = true;
-  const r = await axios.get('/api/assembly-items/', { params: filters.value });
+  const r = await axios.get('/api/assembly-items/', {
+    params: { ...filters.value }
+  });
   assemblyItems.value = r.data;
   await fetchStats();
   loading.value = false;
@@ -87,17 +81,31 @@ async function fetchBuildRequests() {
   buildRequests.value = r.data;
 }
 
-const componentsById = computed(() =>
-  Object.fromEntries(components.value.map(c => [c.id, c.model_name]))
+let filterTimer = null;
+watch(
+  filters,
+  () => {
+    page.value = 0;
+    clearTimeout(filterTimer);
+    filterTimer = setTimeout(() => {
+      fetchAssemblyItems();
+    }, 250);
+  },
+  { deep: true }
 );
 
-const requestsById = computed(() =>
-  Object.fromEntries(buildRequests.value.map(req => [req.id, req.target_workload]))
-);
+function resetFilters() {
+  filters.value = {
+    id: '',
+    request: '',
+    component: '',
+    quantity: '',
+    user: ''
+  };
+}
 
 onBeforeMount(async () => {
   axios.defaults.headers.common['X-CSRFToken'] = Cookies.get('csrftoken');
-  await fetchUserInfo();
   await fetchComponents();
   await fetchBuildRequests();
   await fetchAssemblyItems();
@@ -123,17 +131,14 @@ function onEditClick(item) {
 }
 
 async function onUpdateAssemblyItem() {
-  const payload = { ...assemblyItemToEdit.value };
-  const id = payload.id;
-  delete payload.id;
+  const payload = {
+    request: assemblyItemToEdit.value.request,
+    component: assemblyItemToEdit.value.component,
+    quantity: assemblyItemToEdit.value.quantity
+  };
 
-  await axios.put(`/api/assembly-items/${id}/`, payload);
+  await axios.patch(`/api/assembly-items/${assemblyItemToEdit.value.id}/`, payload);
   await fetchAssemblyItems();
-}
-
-async function fetchUserInfo() {
-  const r = await axios.get('/api/user-info/');
-  userInfo.value = r.data;
 }
 </script>
 
@@ -221,14 +226,15 @@ async function fetchUserInfo() {
           <th>Заявка</th>
           <th>Компонент</th>
           <th>Количество</th>
-          <th v-if="userInfo.is_superuser">Пользователь</th>
+          <th v-if="isSuperuser">Пользователь</th>
+          <th>Действия</th>
         </tr>
         <tr>
           <th style="width: 80px;">
-            <input type="number" class="form-control form-control-sm" placeholder="ID" v-model="filters.id" @input="onFilterInput" />
+            <input type="number" class="form-control form-control-sm" placeholder="ID" v-model="filters.id" />
           </th>
           <th>
-            <select class="form-select form-select-sm" v-model="filters.request" @change="fetchAssemblyItems">
+            <select class="form-select form-select-sm" v-model="filters.request">
               <option value="">Все заявки</option>
               <option v-for="req in buildRequests" :key="req.id" :value="req.id">
                 Заявка #{{ req.id }} ({{ req.target_workload }})
@@ -236,56 +242,64 @@ async function fetchUserInfo() {
             </select>
           </th>
           <th>
-            <select class="form-select form-select-sm" v-model="filters.component" @change="fetchAssemblyItems">
+            <select class="form-select form-select-sm" v-model="filters.component">
               <option value="">Все компоненты</option>
               <option v-for="c in components" :key="c.id" :value="c.id">{{ c.model_name }}</option>
             </select>
           </th>
           <th style="width: 110px;">
-            <input type="number" class="form-control form-control-sm" placeholder="Кол-во" v-model="filters.quantity" @input="onFilterInput" />
+            <input type="number" class="form-control form-control-sm" placeholder="Кол-во" v-model="filters.quantity" />
           </th>
-          <th v-if="userInfo.is_superuser">
-            <select class="form-select form-select-sm" v-model="filters.user" @change="fetchAssemblyItems">
+          <th v-if="isSuperuser">
+            <select class="form-select form-select-sm" v-model="filters.user">
               <option value="">Все</option>
-              <option v-for="u in userInfo.users" :key="u.id" :value="u.id">{{ u.username }}</option>
+              <option v-for="u in users" :key="u.id" :value="u.id">{{ u.username }}</option>
             </select>
           </th>
+          <th></th>
         </tr>
       </thead>
       <tbody>
         <tr v-if="loading">
-          <td :colspan="userInfo.is_superuser ? 5 : 4" class="text-center text-muted">Загрузка данных...</td>
+          <td :colspan="isSuperuser ? 6 : 5" class="text-center text-muted">Загрузка данных...</td>
         </tr>
-        <tr v-else v-for="item in assemblyItems" :key="item.id">
+        <tr v-else v-for="item in paginatedItems" :key="item.id">
           <td>{{ item.id }}</td>
-          <td>Заявка #{{ item.request }} ({{ requestsById[item.request] ?? item.request }})</td>
-          <td><strong>{{ componentsById[item.component] ?? item.component }}</strong></td>
+          <td>Заявка #{{ item.request }} ({{ item.request_instance?.target_workload ?? item.request }})</td>
+          <td><strong>{{ item.component_instance?.model_name ?? item.component }}</strong></td>
           <td>{{ item.quantity }} шт.</td>
-          <td v-if="userInfo.is_superuser">{{ usersById[item.user] ?? item.user ?? '—' }}</td>
+          <td v-if="isSuperuser">{{ item.user_instance?.username ?? '—' }}</td>
+          <td class="text-nowrap">
+            <button
+              class="btn btn-sm btn-success me-1"
+              data-bs-toggle="modal"
+              data-bs-target="#editAssemblyItemModal"
+              @click="onEditClick(item)"
+              title="Редактировать"
+            >
+              <i class="bi bi-pen-fill"></i>
+            </button>
+            <button class="btn btn-sm btn-danger" @click="onRemoveClick(item)" title="Удалить">
+              <i class="bi bi-x"></i>
+            </button>
+          </td>
         </tr>
       </tbody>
     </table>
 
-    <h4 class="my-4">Управление деталями сборок</h4>
-    <div
-      v-for="item in assemblyItems"
-      :key="item.id"
-      class="d-flex align-items-center justify-content-between border p-2 mb-2 rounded bg-light"
-    >
-      <div>
-        <strong>{{ componentsById[item.component] ?? ('Компонент #' + item.component) }}</strong>
-        <span class="text-muted ms-2">(Заявка #{{ item.request }}: {{ requestsById[item.request] ?? item.request }} — {{ item.quantity }} шт.)</span>
-      </div>
-
-      <div class="d-flex gap-2">
-        <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#editAssemblyItemModal" @click="onEditClick(item)">
-          <i class="bi bi-pen-fill"></i>
-        </button>
-        <button class="btn btn-danger" @click="onRemoveClick(item)">
-          <i class="bi bi-x"></i>
-        </button>
-      </div>
-    </div>
+    <nav v-if="pagesCount > 1" aria-label="Навигация по страницам">
+      <ul class="pagination justify-content-center">
+        <li class="page-item" :class="{ disabled: page <= 0 }">
+          <button class="page-link" @click="page -= 1">Назад</button>
+        </li>
+        <li class="page-item disabled">
+          <span class="page-link">Стр. {{ page + 1 }} из {{ pagesCount }}</span>
+        </li>
+        <li class="page-item" :class="{ disabled: page >= pagesCount - 1 }">
+          <button class="page-link" @click="page += 1">Вперёд</button>
+        </li>
+      </ul>
+    </nav>
 
     <div class="modal fade" id="editAssemblyItemModal" tabindex="-1">
       <div class="modal-dialog">
@@ -331,6 +345,3 @@ async function fetchUserInfo() {
     </div>
   </div>
 </template>
-
-<style scoped>
-</style>
